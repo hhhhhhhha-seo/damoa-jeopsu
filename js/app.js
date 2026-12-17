@@ -508,6 +508,7 @@ function renderP3(){
   $('b3save').onclick = () => save();
   if ($('b3prev')) $('b3prev').onclick = () => show('p2');
   refresh3();
+  renderCarChips(); plateKeypad();
   loadFareFor(e);
 }
 function refresh3(){
@@ -574,7 +575,7 @@ function suggest(){
       if (!cur.carrier && CARRIERS.includes(d.carrier)) cur.carrier = d.carrier;
       F3.forEach(k => $(k).value = cur[k] || '');
       $('carriers').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.c === cur.carrier));
-      box.innerHTML = ''; refresh3();
+      box.innerHTML = ''; refresh3(); renderCarChips(); plateKeypad();
     };
     box.appendChild(b);
   });
@@ -887,3 +888,23 @@ $('msgSms').onclick = () => {
   const sep = /iPhone|iPad/i.test(navigator.userAgent) ? '&' : '?';
   location.href = `sms:${num}${sep}body=${encodeURIComponent($('msgText').value)}`;
 };
+
+
+/* ============================== 타자 줄이기: 차종 빠른 버튼 · 숫자 자판 ============================== */
+const CAR_CHIPS = ['1t', '1.4t', '2.5t', '3.5t', '5t', '5t플축', '11t', '다마스', '라보', '오토바이', '혼적'];
+function renderCarChips(){
+  const v = String((cur && cur.car) || '').trim();
+  $('carChips').innerHTML = CAR_CHIPS.map(c => `<button type="button" class="${v === c ? 'on' : ''}" data-car="${c}">${c}</button>`).join('');
+}
+function plateKeypad(){
+  // 24시·원콜 등은 뒤 4자리 숫자라 숫자 자판, 직접은 「인천12가3456」처럼 글자가 섞여 일반 자판
+  const direct = cur && cur.carrier === '직접';
+  $('plate').inputMode = direct ? 'text' : 'numeric';
+  $('plate').placeholder = direct ? '전체 차량번호' : '뒤 4자리만';
+}
+$('carChips').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-car]'); if (!b || !cur) return;
+  cur.car = b.dataset.car; $('car').value = cur.car; renderCarChips();
+});
+$('car').addEventListener('input', renderCarChips);
+$('carriers').addEventListener('click', () => setTimeout(plateKeypad, 0));

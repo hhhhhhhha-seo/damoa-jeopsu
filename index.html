@@ -167,6 +167,10 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
 .hero-t{font-size:22px;color:var(--ink);font-weight:600}
 .hero-s{font-size:16px;line-height:1.7}
 kbd{font:inherit;font-size:14px;border:1px solid #cfd5de;border-bottom-width:2px;border-radius:6px;padding:1px 7px;background:#fff;color:var(--ink)}
+/* 차종 빠른 버튼 */
+.carchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-4px}
+.carchips button{border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 13px;font-size:15px;color:#3b4352}
+.carchips button.on{background:var(--ink);border-color:var(--ink);color:#fff}
 /* 보낼 글 */
 .msgtext{min-height:260px;font-size:16.5px;line-height:1.6;border:1.5px solid #cfd5de;border-radius:10px;padding:10px 12px;resize:vertical;width:100%}
 .msgtext:focus{outline:0;border-color:var(--g);box-shadow:0 0 0 3px #d9ebd4}
@@ -451,6 +455,7 @@ button.sr:hover{border-color:#b9c3d0}
         <div class="f"><label>기사님 전화</label><input id="phone" inputmode="tel" autocomplete="off"></div>
         <div class="f"><label>차량 종류</label><input id="car" placeholder="1t, 다마스…" autocomplete="off"></div>
       </div>
+      <div class="carchips" id="carChips"></div>
       <div class="sug" id="sug"></div>
       <div class="gd" id="directRow">
         <div class="f"><label>기사님 이름</label><input id="driver" autocomplete="off"></div>
