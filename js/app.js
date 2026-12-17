@@ -230,7 +230,7 @@ function renderList(){
   let html = shown.map(e => `<button class="li${cur && cur.id === e.id ? ' sel' : ''}${e.cancel ? ' cancel' : ''}" data-id="${e.id}">
       <div class="a"><span class="no">${String(e.seq).padStart(2, '0')}</span><b>${esc(companyOf(e.customer))}</b>${driverBadge(e)}</div>
       <div class="z">${esc(route(e))}${e.bigo ? ' · ' + esc(e.bigo) : ''}${e.edits ? ' · <span class="xl">엑셀에서 고침</span>' : ''}</div></button>`).join('') + draft;
-  if (!html) html = `<div class="empty">${filter === 'todo' ? '기사 미정 건이 없어요.' : '이 날짜에 접수한 건이 아직 없어요.<br>「＋ 카톡 주문 붙여넣기」로 시작해요.'}</div>`;
+  if (!html) html = `<div class="empty">${filter === 'todo' ? '기사 미정 건이 없어요.' : '이 날짜에 접수한 건이 아직 없어요.<br>「＋ 접수하기」로 시작해요.'}</div>`;
   $('list').innerHTML = html;
   const sm = daySums(live);
   $('daySum').innerHTML = `<div class="r">${live.length ? `<span>청구 <b>${won(sm.charge) || 0}</b></span><span>지불 <b>${won(sm.pay) || 0}</b></span><span class="g">차액 <b>${won(sm.diff) || 0}</b></span>` : '<span>이 날짜 접수 0건</span>'}<span style="margin-left:auto;display:flex;gap:6px">${live.length ? '<button class="pdf" data-pdf="1" style="margin-left:0">🖨 하루치</button>' : ''}<button class="mon" data-mon="1">📊 이번 달</button></span></div>`;
