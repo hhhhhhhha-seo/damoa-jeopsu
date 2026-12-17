@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <title>다모아 접수</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="fonts/pretendard/pretendardvariable-dynamic-subset.css">
 <link rel="icon" href="icons/icon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +16,7 @@
 :root{--ink:#1b2230;--sub:#5f6878;--mute:#9aa1ad;--line:#dfe3ea;--bg:#f3f5f8;--card:#fff;--g:#26721d;--gd:#1f5e18;--gbg:#e9f3e6;--navy:#0e2948;--o:#b45309;--obg:#fdf0dc;--ochip:#8a4a06;--pen:#1c3f94;--paper:#fffdf8;--red:#a32020}
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;font-family:"Malgun Gothic","맑은 고딕","Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;font-size:17px;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
+body{margin:0;font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,system-ui,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕",sans-serif;letter-spacing:-.01em;font-size:17px;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
 button{font:inherit;cursor:pointer;color:inherit}
 input,textarea,select{font:inherit;color:var(--ink)}
 /* 머리 */
@@ -129,10 +130,71 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
 .confirm.on{display:flex}
 .confirm button{border-radius:8px;padding:8px 14px;border:1px solid #cfd5de;background:#fff;font-size:16px}
 .confirm button.red{background:var(--red);border-color:var(--red);color:#fff}
-/* 빈 화면 */
-.idle{align-items:center;justify-content:center;text-align:center;color:var(--sub)}
-.idle .big{font-size:22px;color:var(--ink);line-height:1.6}
-.idle .ok{background:var(--gbg);color:var(--gd);border-radius:10px;padding:10px 16px;font-size:17px}
+/* 오늘 요약 (PC 오른쪽) */
+.idle{gap:18px}
+.idle .ok{background:var(--gbg);color:var(--gd);border-radius:10px;padding:10px 16px;font-size:16.5px;align-self:flex-start}
+#idleOk:empty{display:none}
+.sum-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sum-head h2{font-size:24px}
+.sum-act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.btn-s{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;font-size:15.5px;color:var(--ink)}
+.btn-s:hover{background:var(--bg)}
+.btn-s:disabled{opacity:.45;cursor:default}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.stat{background:var(--bg);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.stat span{font-size:14px;color:var(--sub)}
+.stat b{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat b small{font-size:15px;font-weight:500;color:var(--sub);margin-left:2px}
+.stat.warn{background:var(--obg)} .stat.warn b{color:var(--ochip)}
+.stat.good{background:var(--gbg)} .stat.good b{color:var(--gd)}
+.stat.zero b{color:var(--mute)}
+.blk:empty{display:none}
+.blk h3{font-size:16px;color:var(--sub);font-weight:600;margin:0 0 8px}
+.todo-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid #f1d9b8;background:#fffaf2;border-radius:12px;padding:11px 14px;margin-bottom:7px;font-size:16px}
+.todo-row:hover{border-color:#e2b77e}
+.todo-row .no{color:var(--mute);font-size:14px;width:22px}
+.todo-row b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.todo-row .rt{color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.todo-row .go{color:var(--ochip);font-weight:600;flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:#fff;border:1px solid var(--line);border-radius:20px;padding:5px 12px;font-size:14.5px;color:#3b4352}
+.chip i{font-style:normal;color:var(--mute);margin-left:4px}
+.mix{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.hero{display:none;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:40px 0;color:var(--sub)}
+.hero.on{display:flex}
+.hero-t{font-size:22px;color:var(--ink);font-weight:600}
+.hero-s{font-size:16px;line-height:1.7}
+kbd{font:inherit;font-size:14px;border:1px solid #cfd5de;border-bottom-width:2px;border-radius:6px;padding:1px 7px;background:#fff;color:var(--ink)}
+/* 폰 목록 위 요약 */
+.daysum{display:none}
+.tabs .srch{margin-left:auto;background:#fff;color:var(--ink)}
+/* 찾기 */
+.sbox{display:flex;align-items:center;border:1.5px solid #cfd5de;border-radius:12px;background:#fff;padding:0 6px 0 14px}
+.sbox:focus-within{border-color:var(--g);box-shadow:0 0 0 3px #d9ebd4}
+.sbox input{flex:1;border:0;outline:0;height:52px;font-size:18px;background:transparent;min-width:0}
+.sbox input::-webkit-search-cancel-button{display:none}
+.sbox button{border:0;background:none;color:var(--mute);font-size:16px;padding:8px 10px}
+.shint{font-size:14.5px;color:var(--sub);line-height:1.8}
+.shint button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:1px 10px;font-size:14px;color:#3b4352}
+.s-sec{display:flex;flex-direction:column;gap:8px}
+.s-sec h3{font-size:16px;margin:6px 0 0;color:var(--ink);display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.s-sec h3 small{font-size:13.5px;color:var(--mute);font-weight:400}
+.s-tot{background:var(--bg);border-radius:12px;padding:10px 14px;font-size:15.5px;line-height:1.6}
+.s-tot b{font-variant-numeric:tabular-nums}
+.s-tot .o{color:var(--ochip)}
+.sr{border:1px solid var(--line);border-radius:12px;padding:11px 14px;display:grid;grid-template-columns:1fr auto;gap:3px 12px;background:#fff;text-align:left;width:100%}
+button.sr:hover{border-color:#b9c3d0}
+.sr .l1{font-size:16px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr .l1 .dt{color:var(--sub);font-variant-numeric:tabular-nums;margin-right:8px}
+.sr .l1 .rt{color:var(--sub);margin-left:8px}
+.sr .l2,.sr .l3{font-size:14.5px;color:var(--sub);grid-column:1;min-width:0;overflow-wrap:anywhere}
+.sr .l3{font-variant-numeric:tabular-nums;color:#3b4352}
+.sr .st{grid-column:2;grid-row:1/span 3;align-self:center;font-size:14.5px;font-weight:600;border-radius:9px;padding:6px 10px;white-space:nowrap;text-align:center;line-height:1.35}
+.st.paid{background:var(--gbg);color:var(--gd)}
+.st.wait{background:var(--obg);color:var(--ochip)}
+.st.na{background:#eef0f3;color:#4a5260}
+.s-more{border:0;background:none;color:var(--sub);text-decoration:underline;font-size:15px;padding:4px 0;align-self:flex-start}
+.s-note{font-size:14px;color:var(--mute);line-height:1.6}
 /* 폴더 창 */
 .modal{position:fixed;inset:0;background:rgba(20,26,38,.42);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
 .modal.on{display:flex}
@@ -183,6 +245,19 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
  .btn{min-height:54px;font-size:17px}
  .btn.pri{font-size:19px}
  .idle{display:none!important}
+ .daysum{display:block;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14.5px;color:var(--sub)}
+ .daysum:empty{display:none}
+ .daysum .r{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+ .daysum b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}
+ .daysum .g b{color:var(--gd)}
+ .daysum .pdf{margin-left:auto;border:1px solid var(--line);background:#fff;border-radius:9px;padding:5px 10px;font-size:14px;color:var(--ink)}
+ .tabs button{padding:6px 12px}
+ .sr{padding:10px 12px;gap:2px 8px}
+ .sr .l1{font-size:15.5px}
+ .sr .l1 .rt{display:block;margin-left:0;font-size:14.5px}
+ .sr .l2,.sr .l3{grid-column:1/-1;font-size:14px}
+ .sr .st{grid-row:1;align-self:start;font-size:13.5px;padding:4px 8px}
+ .sbox input{height:50px}
  #raw{min-height:240px}
 }
 @media (min-width:900px){ .add.fab{display:none} }
@@ -243,7 +318,8 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
 <div class="app mode-list" id="app">
   <div class="col" id="listcol">
     <button class="add" id="btnAdd">＋ 카톡 주문 붙여넣기</button>
-    <div class="tabs"><button class="on" data-f="all" id="tAll">전체</button><button data-f="todo" id="tTodo">기사 미정</button></div>
+    <div class="tabs"><button class="on" data-f="all" id="tAll">전체</button><button data-f="todo" id="tTodo">기사 미정</button><button class="srch" id="btnSearch">🔍 찾기</button></div>
+    <div class="daysum" id="daySum"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:9px"></div>
     <div class="folder"><button id="btnFolder">📁 이 날짜 폴더 보기</button><button id="btnDeleted" style="display:none;margin-left:14px">🗑 삭제한 건</button><button id="btnGear2" style="margin-left:14px">⚙ 설정</button></div>
     <button class="add fab" id="btnFab">＋ 카톡 붙여넣기</button>
@@ -252,8 +328,19 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
     <!-- 빈 화면 (PC) -->
     <section class="pane idle on" id="pIdle">
       <div id="idleOk"></div>
-      <div class="big">왼쪽 목록에서 건을 누르거나<br>「＋ 카톡 주문 붙여넣기」를 눌러 주세요</div>
-      <div id="idleCount"></div>
+      <div class="sum-head"><h2 id="sumTitle"></h2><div class="sum-act"><button class="btn-s" id="sumPdf">🖨 하루치 종이 보기 · 인쇄</button><button class="btn-s" id="sumFind">🔍 지난 접수 · 기사 송금 찾기</button></div></div>
+      <div class="stats" id="stats"></div>
+      <div class="blk" id="todoBlk"></div>
+      <div class="blk" id="mixBlk"></div>
+      <div class="hero" id="hero"><div class="hero-t">이 날짜엔 아직 접수한 건이 없어요</div><div class="hero-s">카톡에서 주문 글을 복사한 뒤 이 화면에서 <kbd>Ctrl</kbd> + <kbd>V</kbd> 를 누르면 바로 시작해요</div></div>
+    </section>
+    <!-- 찾기 -->
+    <section class="pane" id="pSearch">
+      <button class="back" data-back>‹ 목록</button>
+      <h2>지난 접수 · 기사 송금 찾기</h2>
+      <div class="sbox"><input type="search" id="sq" placeholder="기사 전화 뒷자리 · 차량번호 · 기사 이름 · 거래처" autocomplete="off" enterkeyhint="search"><button id="sqClear" aria-label="지우기">✕</button></div>
+      <div class="shint" id="sHint">기사님 전화번호 가운데·뒷자리 4자리, 차량번호 뒤 4자리, 기사 이름, 거래처 이름으로 찾아요.<br>운송대장에서는 송금했는지·언제 했는지까지 보여요.</div>
+      <div id="sOut"></div>
     </section>
     <!-- ① 붙여넣기 -->
     <section class="pane" id="p1">
@@ -323,7 +410,7 @@ details.ledger pre{font:13.5px/1.6 "Malgun Gothic","Noto Sans CJK KR",sans-serif
     <div class="hint">다모아 폴더의 「다모아접수_설정데이터.json」을 골라 주세요. 기사 기록을 새로 만들었을 때 다시 올리면 돼요.</div>
     <input type="file" id="setFile" accept=".json,application/json">
     <div id="setMsg"></div>
-    <div class="setrow"><button class="btn" id="setRebuild">접수대장.xlsx 지금 다시 만들기</button></div>
+    <div class="setrow"><button class="btn" id="setRebuild">접수대장.xlsx 지금 다시 만들기</button><button class="btn" id="setPay">운송대장 지금 다시 읽기</button></div>
     <h4>로그인한 기기</h4>
     <div id="devList"></div>
     <div class="setrow" style="justify-content:space-between"><button class="btn" id="setLogout" style="color:var(--red)">이 기기 로그아웃</button><button class="btn" id="setClose">닫기</button></div>
