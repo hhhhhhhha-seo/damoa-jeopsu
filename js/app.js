@@ -233,7 +233,7 @@ function renderList(){
   if (!html) html = `<div class="empty">${filter === 'todo' ? '기사 미정 건이 없어요.' : '이 날짜에 접수한 건이 아직 없어요.<br>「＋ 접수하기」로 시작해요.'}</div>`;
   $('list').innerHTML = html;
   const sm = daySums(live);
-  $('daySum').innerHTML = `<div class="r">${live.length ? `<span>청구 <b>${won(sm.charge) || 0}</b></span><span>지불 <b>${won(sm.pay) || 0}</b></span><span class="g">차액 <b>${won(sm.diff) || 0}</b></span>` : '<span>이 날짜 접수 0건</span>'}<span style="margin-left:auto;display:flex;gap:6px">${live.length ? '<button class="pdf" data-pdf="1" style="margin-left:0">🖨 하루치</button>' : ''}<button class="mon" data-mon="1">📊 이번 달</button></span></div>`;
+  $('daySum').innerHTML = live.length ? `<div class="r"><span>청구 <b>${won(sm.charge) || 0}</b></span><span>지불 <b>${won(sm.pay) || 0}</b></span><span class="g">차액 <b>${won(sm.diff) || 0}</b></span><button class="pdf" data-pdf="1">🖨 하루치</button></div>` : '';
 }
 function daySums(list){
   let charge = 0, pay = 0, diff = 0, remit = 0;
@@ -249,7 +249,7 @@ async function printDay(){
   if (!live.length) return;
   await loadFonts(); openPdf(makeBundle(day, list), bundleName(day, live.length));
 }
-$('daySum').addEventListener('click', ev => { if (ev.target.closest('[data-pdf]')) printDay(); if (ev.target.closest('[data-mon]')) openStats(); });
+$('daySum').addEventListener('click', ev => { if (ev.target.closest('[data-pdf]')) printDay(); });
 function openEntry(id){
   const e = entries.find(x => x.id === id); if (!e) return;
   if (e.date !== day) day = e.date;
@@ -264,7 +264,7 @@ document.querySelectorAll('.tabs button[data-f]').forEach(b => b.onclick = () =>
 function renderIdle(){
   const live = dayEntries(day).filter(x => !x.cancel), todo = live.filter(x => !hasDriver(x) && !x.excelOnly);
   $('idleOk').innerHTML = lastSaved ? `<div class="ok">✓ ${esc(lastSaved)}</div>` : '';
-  $('sumTitle').textContent = `${dayLabel(day)} 접수`;
+  $('sumTitle').textContent = day === ymd(new Date()) ? `오늘 현황 · ${dayLabel(day)}` : `${dayLabel(day)} 현황`;
   $('sumPdf').disabled = !live.length;
   const sm = daySums(live);
   const stat = (label, val, cls, unit) => `<div class="stat ${cls || ''}"><span>${label}</span><b>${val}${unit ? `<small>${unit}</small>` : ''}</b></div>`;
@@ -737,7 +737,7 @@ function zoomNow(){ return String(localStorage.getItem(ZOOM_KEY) || '1'); }
 function setZoom(z){
   try { localStorage.setItem(ZOOM_KEY, z); } catch (e) {}
   document.documentElement.style.setProperty('--z', z);
-  document.documentElement.classList.toggle('zbig', Number(z) >= 1.2);
+  document.documentElement.classList.toggle('zbig', Number(z) >= 1.1);
   $('zSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.z === String(z)));
 }
 $('zSeg').addEventListener('click', ev => { const b = ev.target.closest('button[data-z]'); if (b) setZoom(b.dataset.z); });
@@ -816,7 +816,7 @@ let statYm = '';
 function thisYm(){ return ymd(new Date()).slice(0, 7); }
 function shiftYm(ym, d){ const [y, m] = ym.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); }
 function openStats(){ cur = null; editing = false; statYm = statYm || thisYm(); show('pStats'); }
-$('sumMonth').onclick = openStats;
+$('btnMonth').onclick = () => { if (mode === 'pStats') closePanel(); else openStats(); };
 $('stPrev').onclick = () => { statYm = shiftYm(statYm || thisYm(), -1); renderStats(); };
 $('stNext').onclick = () => { statYm = shiftYm(statYm || thisYm(), 1); renderStats(); };
 const statCache = new Map();

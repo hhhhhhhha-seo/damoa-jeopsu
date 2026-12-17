@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="다모아 접수">
-<script>try{var z=localStorage.getItem("damoa-zoom");if(z){document.documentElement.style.setProperty("--z",z);if(+z>=1.2)document.documentElement.classList.add("zbig")}}catch(e){}</script>
+<script>try{var z=localStorage.getItem("damoa-zoom");if(z){document.documentElement.style.setProperty("--z",z);if(+z>=1.1)document.documentElement.classList.add("zbig")}}catch(e){}</script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="window.onGisLoad && window.onGisLoad()"></script>
 <style>
 :root{--ink:#1b2230;--sub:#5f6878;--mute:#9aa1ad;--line:#dfe3ea;--bg:#f3f5f8;--card:#fff;--g:#26721d;--gd:#1f5e18;--gbg:#e9f3e6;--navy:#0e2948;--o:#b45309;--obg:#fdf0dc;--ochip:#8a4a06;--pen:#1c3f94;--paper:#fffdf8;--red:#a32020}
@@ -256,7 +256,7 @@ button.sr:hover{border-color:#b9c3d0}
 .files button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-size:15.5px}
 .files button:hover{background:var(--bg)}
 .files .ic{font-size:18px}
-.toast{position:fixed;left:50%;top:76px;width:max-content;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:12px;font-size:16.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:92vw}
+.toast{position:fixed;left:50%;top:76px;width:max-content;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:12px;font-size:16.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:calc(92vw / var(--z,1))}
 .toast.show{opacity:1}
 /* 폰 */
 @media (max-width:899px){
@@ -301,6 +301,10 @@ button.sr:hover{border-color:#b9c3d0}
  .daysum:empty{display:none}
  .daysum .mon{border:1px solid var(--line);background:#fff;border-radius:9px;padding:5px 10px;font-size:14px;color:var(--ink)}
  .stats4{grid-template-columns:1fr 1fr}
+ .stats4 .stat b{font-size:21px}
+ html.zbig .stats4{grid-template-columns:1fr}
+ .stats4 .stat{background:#fff;border:1px solid var(--line)}
+ .stats4 .stat.good{background:var(--gbg);border-color:#cfe3c9}
  .stats{grid-template-columns:1fr 1fr}
  .fbox{grid-template-columns:1fr auto 1fr}
  .fbox #fCo{grid-column:1/3}
@@ -329,6 +333,8 @@ button.sr:hover{border-color:#b9c3d0}
 .sync.ok{color:var(--gd)} .sync.busy{color:var(--o)} .sync.err{color:var(--red);text-decoration:underline}
 .gear{border:1px solid var(--line);background:#fff;border-radius:8px;font-size:15px;padding:5px 10px;color:var(--sub)}
 .hdr-r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.hbtn{border:1px solid var(--line);background:#fff;border-radius:8px;font-size:14.5px;padding:5px 11px;color:var(--ink);white-space:nowrap}
+.hbtn:hover{background:var(--bg)}
 .dot{display:none;width:10px;height:10px;border-radius:50%;background:#c5cad3}
 .dot.ok{background:#3a9a2f} .dot.busy{background:#e3a008} .dot.err{background:var(--red)}
 .xl{color:#7a5a00;background:#fff4cc;border-radius:5px;padding:0 5px;font-size:13px}
@@ -354,7 +360,7 @@ button.sr:hover{border-color:#b9c3d0}
 .setrow .btn{min-height:44px;font-size:15.5px}
 #setMsg{color:var(--gd);font-size:14.5px;min-height:1em}
 .ver{color:var(--mute);font-size:12px}
-@media (max-width:899px){ header .hdr-r .sync,header .hdr-r .gear{display:none} .dot{display:inline-block;margin-left:8px} }
+@media (max-width:899px){ header .hdr-r .sync,header .hdr-r .gear{display:none} .dot{display:inline-block;margin-left:4px} .hbtn{padding:4px 8px;font-size:16px} .hbtn span{display:none} .hdr-r{gap:4px} }
 @media (min-width:900px){ #btnGear2{display:none} }
 </style>
 </head>
@@ -374,7 +380,7 @@ button.sr:hover{border-color:#b9c3d0}
   <path fill="#26721d" d="M115 57.5V26.396H125.735Q130.794 26.396 133.698 29.256Q136.601 32.115 136.601 38.45V45.446Q136.601 51.781 133.654 54.64Q130.706 57.5 125.691 57.5ZM119.179 53.804H125.735Q132.466 53.804 132.466 45.534V38.67Q132.466 34.183 130.75 32.137Q129.034 30.091 125.735 30.091H119.179Z M138.553 57.5 149.771 26.396H153.247L164.466 57.5H160.066L157.646 50.505H145.284L142.952 57.5ZM146.472 47.029H156.503L151.487 32.203Z M167.077 57.5V26.396H171.257L180.627 46.105L189.954 26.396H194.134V57.5H189.954V35.151L182.167 51.385H179.132L171.257 35.107V57.5Z M210.12 57.852Q204.972 57.852 202.113 54.926Q199.253 52.001 199.253 45.797V38.054Q199.253 31.851 202.135 28.926Q205.016 26 210.208 26Q215.223 26 218.17 28.86Q221.118 31.719 221.118 38.054V45.797Q221.118 52.133 218.126 54.992Q215.135 57.852 210.12 57.852ZM203.432 45.885Q203.432 50.197 205.126 52.155Q206.82 54.112 210.208 54.112Q216.939 54.112 216.939 45.885V38.274Q216.939 29.696 210.208 29.696Q206.776 29.696 205.104 31.719Q203.432 33.743 203.432 38.274Z M223.07 57.5 234.288 26.396H237.764L248.982 57.5H244.583L242.163 50.505H229.801L227.469 57.5ZM230.989 47.029H241.019L236.004 32.203Z M260.189 57.5V26.396H264.368V53.804H279.194V57.5Z M293.068 57.852Q287.921 57.852 285.061 54.926Q282.202 52.001 282.202 45.797V38.054Q282.202 31.851 285.083 28.926Q287.965 26 293.156 26Q298.172 26 301.119 28.86Q304.067 31.719 304.067 38.054V45.797Q304.067 52.133 301.075 54.992Q298.084 57.852 293.068 57.852ZM286.381 45.885Q286.381 50.197 288.075 52.155Q289.769 54.112 293.156 54.112Q299.888 54.112 299.888 45.885V38.274Q299.888 29.696 293.156 29.696Q289.725 29.696 288.053 31.719Q286.381 33.743 286.381 38.274Z M319.481 57.852Q314.29 57.852 311.386 54.926Q308.482 52.001 308.482 45.797V38.054Q308.482 31.851 311.408 28.926Q314.334 26 319.525 26Q322.781 26 325.2 27.188Q327.62 28.376 328.962 30.553Q330.304 32.731 330.304 35.635V35.855H326.124V35.635Q326.124 32.951 324.364 31.323Q322.605 29.696 319.525 29.696Q316.049 29.696 314.356 31.719Q312.662 33.743 312.662 38.274V45.885Q312.662 50.065 314.4 52.089Q316.137 54.112 319.613 54.112Q322.913 54.112 324.562 52.331Q326.212 50.549 326.212 46.809V44.742H319.437V41.178H330.348V46.061Q330.348 52.177 327.466 55.014Q324.584 57.852 319.481 57.852Z M335.555 57.5V26.396H339.734V57.5Z M354.092 57.764Q349.297 57.764 346.613 55.41Q343.93 53.057 343.534 48.613V48.173H347.581V48.613Q347.933 51.385 349.583 52.771Q351.233 54.156 354.356 54.156Q360.779 54.156 360.779 48.921Q360.779 46.589 359.482 45.38Q358.184 44.17 355.544 43.73L352.201 43.202Q348.285 42.542 346.239 40.518Q344.194 38.494 344.194 34.931Q344.194 30.751 346.987 28.376Q349.781 26 354.312 26Q358.624 26 361.285 28.244Q363.947 30.487 364.387 34.843V35.811H360.339V34.843Q359.9 29.564 354.268 29.564Q351.365 29.564 349.803 30.905Q348.241 32.247 348.241 34.623Q348.241 36.691 349.517 37.856Q350.793 39.022 353.344 39.506L356.864 40.122Q360.779 40.782 362.825 42.872Q364.871 44.962 364.871 48.613Q364.871 53.013 361.967 55.388Q359.064 57.764 354.092 57.764Z M375.049 57.5V30.091H366.471V26.396H387.72V30.091H379.185V57.5Z M390.903 57.5V26.396H395.083V57.5Z M411.289 57.852Q406.097 57.852 403.172 54.926Q400.246 52.001 400.246 45.797V38.054Q400.246 31.851 403.172 28.926Q406.097 26 411.333 26Q414.588 26 417.008 27.188Q419.428 28.376 420.769 30.553Q422.111 32.731 422.111 35.635V35.811H417.932V35.635Q417.932 32.907 416.172 31.301Q414.412 29.696 411.333 29.696Q407.857 29.696 406.141 31.697Q404.425 33.699 404.425 38.274V45.885Q404.425 54.112 411.377 54.112Q414.456 54.112 416.194 52.529Q417.932 50.945 417.932 48.393V48.173H422.023V48.393Q422.023 52.661 419.208 55.256Q416.392 57.852 411.289 57.852Z M435.721 57.764Q430.926 57.764 428.242 55.41Q425.559 53.057 425.163 48.613V48.173H429.21V48.613Q429.562 51.385 431.212 52.771Q432.862 54.156 435.985 54.156Q442.409 54.156 442.409 48.921Q442.409 46.589 441.111 45.38Q439.813 44.17 437.173 43.73L433.83 43.202Q429.914 42.542 427.868 40.518Q425.823 38.494 425.823 34.931Q425.823 30.751 428.616 28.376Q431.41 26 435.941 26Q440.253 26 442.914 28.244Q445.576 30.487 446.016 34.843V35.811H441.969V34.843Q441.529 29.564 435.897 29.564Q432.994 29.564 431.432 30.905Q429.87 32.247 429.87 34.623Q429.87 36.691 431.146 37.856Q432.422 39.022 434.973 39.506L438.493 40.122Q442.409 40.782 444.454 42.872Q446.5 44.962 446.5 48.613Q446.5 53.013 443.596 55.388Q440.693 57.764 435.721 57.764Z"/>
 </svg></div><span class="bar"></span><span class="ttl">접수</span>
   <div class="daynav"><button id="dPrev" aria-label="전날">‹</button><button class="d" id="dBtn" aria-label="달력에서 날짜 고르기"><span id="dLabel"></span><svg class="cal" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button><input type="date" id="dPick" class="dpick" tabindex="-1" aria-hidden="true"><button id="dNext" aria-label="다음날">›</button><button class="today" id="dToday">오늘</button></div>
-  <div class="hdr-r"><button class="sync wait" id="sync"></button><button class="gear" id="btnGear" title="설정">⚙</button><span class="dot" id="syncDot"></span></div>
+  <div class="hdr-r"><button class="hbtn" id="btnMonth" title="이번 달 현황">📊<span> 이번 달 현황</span></button><button class="sync wait" id="sync"></button><button class="gear" id="btnGear" title="설정">⚙</button><span class="dot" id="syncDot"></span></div>
 </header>
 <div class="app mode-list" id="app">
   <div class="col" id="listcol">
@@ -389,7 +395,7 @@ button.sr:hover{border-color:#b9c3d0}
     <!-- 빈 화면 (PC) -->
     <section class="pane idle on" id="pIdle">
       <div id="idleOk"></div>
-      <div class="sum-head"><h2 id="sumTitle"></h2><div class="sum-act"><button class="btn-s" id="sumPdf">🖨 하루치 종이 보기 · 인쇄</button><button class="btn-s" id="sumFind">🔍 지난 접수 · 송금 · 운임 찾기</button><button class="btn-s" id="sumMonth">📊 이번 달 현황</button></div></div>
+      <div class="sum-head"><h2 id="sumTitle"></h2><div class="sum-act"><button class="btn-s" id="sumPdf">🖨 하루치 종이 보기 · 인쇄</button><button class="btn-s" id="sumFind">🔍 지난 접수 · 송금 · 운임 찾기</button></div></div>
       <div class="stats" id="stats"></div>
       <div class="blk" id="todoBlk"></div>
       <div class="blk" id="mixBlk"></div>
