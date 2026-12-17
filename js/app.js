@@ -523,8 +523,13 @@ async function openSettings(){
     $('setInfo').innerHTML = `<div>이 기기: <b>${esc(m.device.name)}</b> (${esc(m.device.email || '')})</div>
       <div>접수대장.xlsx: ${link}${m.ledgerAt ? ' · 마지막으로 만든 때 ' + esc(m.ledgerAt.replace('T', ' ').slice(0, 16)) : ''}${m.dirty ? ' · 다시 만들 차례' : ''}</div>
       <div>설정데이터(틀·기사 기록): ${m.hasSettings ? '올림 ✓' : '<b style="color:var(--red)">아직 안 올림</b>'} · 기사 기록 ${((REF && REF.drivers) || []).length}명</div>`;
-    $('devList').innerHTML = d.devices.map(x => `<div class="dev"><span>${esc(x.name)}<small>${esc(String(x.last).replace('T', ' ').slice(0, 16))} · ${esc(x.status)}</small></span>${x.status === '사용' ? `<button data-dev="${esc(x.id)}">끊기</button>` : ''}</div>`).join('') || '없음';
+    $('devList').innerHTML = d.devices.map(x => `<div class="dev"><span>${esc(x.name)}<small>${esc(lastSeen(x.last))} · ${esc(x.status)}</small></span>${x.status === '사용' ? `<button data-dev="${esc(x.id)}">끊기</button>` : ''}</div>`).join('') || '없음';
   } catch (e) { $('setInfo').textContent = e.message; }
+}
+function lastSeen(v) {
+  const d = new Date(v); if (isNaN(d)) return String(v || '');
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())} 마지막 사용`;
 }
 $('devList').addEventListener('click', async ev => {
   const b = ev.target.closest('button[data-dev]'); if (!b) return;
