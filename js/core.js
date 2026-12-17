@@ -300,6 +300,34 @@ function shortPlace(lines, fallback, noCity){
   if (city && small) return noCity ? small : `${city}/${small}`;
   return small || city || String(fallback || '').split(',')[0];
 }
+/** 상하차 블록에서 회사(상호) 이름 줄 찾기 — 주소·전화·사람(직함)·요청 줄은 건너뜀 */
+function siteName(lines){
+  for (const raw of (lines || []).slice(1)) {                                        // 첫 줄은 늘 주소
+    let x = String(raw).trim().replace(/^[\/\s]+|[\/\s]+$/g, '');
+    const m = x.match(/^([^\/]+?)\s*\/\s*0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}/);   // 「회사/전화번호」 → 회사
+    if (m) x = m[1].trim();
+    if (!x || /^[*\[(]/.test(x)) continue;
+    if (/\d{2,}/.test(x)) continue;                                                  // 주소·전화번호 줄
+    if (/[가-힣](시|군|구)(\s|$)/.test(x) && /[가-힣](읍|면|동|리|로|길)(\s|$)/.test(x)) continue;   // 숫자 없는 주소
+    if (/(선임|책임|대리|과장|부장|차장|주임|사원|팀장|실장|대표|이사|소장|기사|님)(\s|$|\/|,)/.test(x)) continue;   // 사람
+    if (/요망|부탁|확인|주세요|탑차|윙바디|카고|지게차/.test(x)) continue;          // 요청·차 설명
+    return x;
+  }
+  return '';
+}
+function sameCo(a, b){
+  const n = x => String(x || '').replace(/\(주\)|주식회사|\s/g, '').toLowerCase();
+  const x = n(a), y = n(b);
+  return !!x && !!y && (x.includes(y) || y.includes(x));
+}
+/** 배차 알림에 쓸 상하차지 이름: 그곳 회사 이름이 있고 거래처 자기 회사가 아니면 회사 이름(예: 입고지 회사), 아니면 지역 */
+function siteLabel(blocks, addrs, area, customer, noCity){
+  const bs = (blocks && blocks.length) ? blocks : [addrs || []];
+  return bs.map(b => {
+    const nm = siteName(b);
+    return nm && !sameCo(nm, companyOf(customer)) ? nm : shortPlace(b, area, noCity);
+  }).filter(Boolean).join('·');
+}
 /** 금액을 「9만원」 「12만5천원」으로 */
 function manwon(n){
   if (n == null || Number.isNaN(n)) return '';
@@ -321,8 +349,8 @@ function driverMsg(e){
 }
 /** 거래처 카톡방에 보낼 배차 알림 (하서가 알려 준 모양) — 지불 금액은 절대 안 넣음, 청구(운임)만 */
 function customerMsg(e){
-  const from = shortPlace((e.loadBlocks || [])[0] || e.loadAddrs || [], e.loadArea, true);   // 상차지는 동·리만
-  const to = shortPlace((e.unloadBlocks || [])[0] || e.unloadAddrs || [], e.unloadArea);
+  const from = siteLabel(e.loadBlocks, e.loadAddrs, e.loadArea, e.customer, true);   // 상차지: 회사 이름 또는 동·리
+  const to = siteLabel(e.unloadBlocks, e.unloadAddrs, e.unloadArea, e.customer);      // 하차지: 회사 이름 또는 시/동
   const car = String(e.car || '').trim();
   const L = [`${companyOf(e.customer)}/${from}-${to} 기사님입니다`];
   L.push([k4(e.plate) || e.plate || '', e.phone || ''].filter(Boolean).join('/'));
@@ -331,4 +359,4 @@ function customerMsg(e){
   if (car) L.push(/^\d+(\.\d+)?\s*(t|톤)$/i.test(car) ? `${car.replace(/\s/g, '')}카고 차량입니다` : `${car} 차량입니다`);
   return L.filter(Boolean).join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { driverMsg, customerMsg, shortPlace, manwon, REF, parseAmount, calc, insFee, parseOrder, guessArea, ledgerCustomer, draftFromRaw, ledgerRow, applyExcelEdits, fileName, bundleName, fmtPhone, dateFromLoad, timeMemo, setRef: r => { REF = r; } };
+if (typeof module !== 'undefined') module.exports = { driverMsg, customerMsg, shortPlace, siteName, siteLabel, manwon, REF, parseAmount, calc, insFee, parseOrder, guessArea, ledgerCustomer, draftFromRaw, ledgerRow, applyExcelEdits, fileName, bundleName, fmtPhone, dateFromLoad, timeMemo, setRef: r => { REF = r; } };
