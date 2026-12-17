@@ -529,7 +529,7 @@ $('carriers').addEventListener('click', ev => {
   cur.carrier = cur.carrier === b.dataset.c ? '' : b.dataset.c;
   if (cur.carrier !== '직접') cur.noIns = false;
   $('carriers').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.c === cur.carrier));
-  $('noIns').checked = !!cur.noIns; refresh3();
+  $('noIns').checked = !!cur.noIns; refresh3(); plateKeypad();
 });
 $('phone').addEventListener('input', () => {
   const el = $('phone');
@@ -898,13 +898,13 @@ function renderCarChips(){
 }
 function plateKeypad(){
   // 24시·원콜 등은 뒤 4자리 숫자라 숫자 자판, 직접은 「인천12가3456」처럼 글자가 섞여 일반 자판
-  const direct = cur && cur.carrier === '직접';
+  const c = (cur && cur.carrier) || '', direct = c === '직접';
   $('plate').inputMode = direct ? 'text' : 'numeric';
-  $('plate').placeholder = direct ? '전체 차량번호' : '뒤 4자리만';
+  $('plate').placeholder = direct ? '예) 인천12가3456' : c ? '뒤 4자리 숫자' : '24시·원콜은 뒤 4자리';
+  $('plateL').textContent = direct ? '차량번호 (전체)' : c ? '차량번호 (뒤 4자리)' : '차량번호';
 }
 $('carChips').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-car]'); if (!b || !cur) return;
   cur.car = b.dataset.car; $('car').value = cur.car; renderCarChips();
 });
 $('car').addEventListener('input', renderCarChips);
-$('carriers').addEventListener('click', () => setTimeout(plateKeypad, 0));
