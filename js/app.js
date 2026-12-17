@@ -38,7 +38,10 @@ function toEntry(r){
   e.updated = r.updated; e.by = r.by;
   e.edits = r.edits || null;
   e._keep = applyExcelEdits(e, r.edits);                    // 엑셀에서 고친 칸 → 화면 칸
-  if (e.excelOnly && r.ledger) e._cells = r.ledger.cells || {};
+  if (e.excelOnly && r.ledger) {
+    const c = e._cells = r.ledger.cells || {};
+    e.carrier = /^\d{4}$/.test(String(c.M || '')) ? '직접' : String(c.M || ''); e.plate = c.Q != null ? String(c.Q) : ''; e.car = c.S || ''; e.bigo = c.AE || '';
+  }
   return e;
 }
 function mergeRecs(list){
