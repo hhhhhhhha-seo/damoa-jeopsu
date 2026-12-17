@@ -203,9 +203,9 @@ function driverBadge(e){
 function shiftDay(n){ const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); goDay(ymd(d)); }
 function show(m){
   mode = m;
-  ['pIdle', 'p1', 'p2', 'p3', 'pSearch'].forEach(id => $(id).classList.toggle('on', id === (m === 'idle' ? 'pIdle' : m)));
+  ['pIdle', 'p1', 'p2', 'p3', 'pSearch', 'pStats'].forEach(id => $(id).classList.toggle('on', id === (m === 'idle' ? 'pIdle' : m)));
   $('app').className = 'app ' + (m === 'idle' ? 'mode-list' : 'mode-panel');
-  if (m === 'p1') renderP1(); if (m === 'p2') renderP2(); if (m === 'p3') renderP3(); if (m === 'idle') renderIdle();
+  if (m === 'p1') renderP1(); if (m === 'p2') renderP2(); if (m === 'p3') renderP3(); if (m === 'idle') renderIdle(); if (m === 'pStats') renderStats();
   renderList();
   if (isPhone()) window.scrollTo(0, 0);
 }
@@ -233,7 +233,7 @@ function renderList(){
   if (!html) html = `<div class="empty">${filter === 'todo' ? '기사 미정 건이 없어요.' : '이 날짜에 접수한 건이 아직 없어요.<br>「＋ 카톡 주문 붙여넣기」로 시작해요.'}</div>`;
   $('list').innerHTML = html;
   const sm = daySums(live);
-  $('daySum').innerHTML = live.length ? `<div class="r"><span>청구 <b>${won(sm.charge) || 0}</b></span><span>지불 <b>${won(sm.pay) || 0}</b></span><span class="g">차액 <b>${won(sm.diff) || 0}</b></span><button class="pdf" data-pdf="1">🖨 하루치</button></div>` : '';
+  $('daySum').innerHTML = `<div class="r">${live.length ? `<span>청구 <b>${won(sm.charge) || 0}</b></span><span>지불 <b>${won(sm.pay) || 0}</b></span><span class="g">차액 <b>${won(sm.diff) || 0}</b></span>` : '<span>이 날짜 접수 0건</span>'}<span style="margin-left:auto;display:flex;gap:6px">${live.length ? '<button class="pdf" data-pdf="1" style="margin-left:0">🖨 하루치</button>' : ''}<button class="mon" data-mon="1">📊 이번 달</button></span></div>`;
 }
 function daySums(list){
   let charge = 0, pay = 0, diff = 0, remit = 0;
@@ -249,7 +249,7 @@ async function printDay(){
   if (!live.length) return;
   await loadFonts(); openPdf(makeBundle(day, list), bundleName(day, live.length));
 }
-$('daySum').addEventListener('click', ev => { if (ev.target.closest('[data-pdf]')) printDay(); });
+$('daySum').addEventListener('click', ev => { if (ev.target.closest('[data-pdf]')) printDay(); if (ev.target.closest('[data-mon]')) openStats(); });
 function openEntry(id){
   const e = entries.find(x => x.id === id); if (!e) return;
   if (e.date !== day) day = e.date;
@@ -508,6 +508,7 @@ function renderP3(){
   $('b3save').onclick = () => save();
   if ($('b3prev')) $('b3prev').onclick = () => show('p2');
   refresh3();
+  loadFareFor(e);
 }
 function refresh3(){
   const e = cur;
@@ -728,3 +729,161 @@ $('ver').textContent = CFG.VERSION;
 show('idle');
 boot();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+
+/* ============================== 글씨 크기 (기기마다) ============================== */
+const ZOOM_KEY = 'damoa-zoom';
+function zoomNow(){ return String(localStorage.getItem(ZOOM_KEY) || '1'); }
+function setZoom(z){
+  try { localStorage.setItem(ZOOM_KEY, z); } catch (e) {}
+  document.documentElement.style.setProperty('--z', z);
+  document.documentElement.classList.toggle('zbig', Number(z) >= 1.2);
+  $('zSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.z === String(z)));
+}
+$('zSeg').addEventListener('click', ev => { const b = ev.target.closest('button[data-z]'); if (b) setZoom(b.dataset.z); });
+setZoom(zoomNow());
+
+/* ============================== 운임 참고 (지난 운송 내역) ============================== */
+const fareCache = new Map();
+function fareKey(from, to, co){ return [from, to, co].map(x => String(x || '').trim()).join('|'); }
+async function getFare(from, to, co){
+  const k = fareKey(from, to, co);
+  if (fareCache.has(k)) return fareCache.get(k);
+  const p = api('fareLookup', { from, to, company: co }, { noRev: true }).catch(e => ({ err: e.message }));
+  fareCache.set(k, p);
+  const r = await p; if (r.err) fareCache.delete(k);
+  return r;
+}
+function wonK(n){ return n == null ? '-' : won(n); }
+function carName(m, s){ return /^\d{4}$/.test(String(m == null ? '' : m)) ? '직접' : (m || ''); }
+/** 운임 결과를 그림. fill=true면 「넣기」 버튼 (③ 화면에서 청구·지불 칸에 넣음) */
+function fareHtml(r, opt){
+  opt = opt || {};
+  if (!r || r.err) return /모르는 요청/.test((r && r.err) || '') ? `<div class="note">서버를 새 버전으로 바꾸면 지난 운임이 여기 보여요.</div>` : (r && r.err ? `<div class="note">${esc(r.err)}</div>` : '');
+  if (!r.meta || !r.meta.name) return opt.quiet ? '' : `<div class="note">운송대장이 연결되면 지난 운임이 보여요.</div>`;
+  if (!r.found) return opt.quiet ? '' : `<div class="note">운송대장에 같은 노선 기록이 없어요.</div>`;
+  const put = (o) => opt.fill ? `<button class="put" data-y="${o.Y || ''}" data-v="${o.V || ''}">넣기</button>` : '';
+  const row = o => `<div class="row"><span class="d">${yearTag(o.C)}${ymdShort(o.C)}</span><span class="m"><span class="c">${esc([opt.showCo ? companyOf(o.D) : '', carName(o.M), o.S].filter(Boolean).join(' · '))}</span> 청구 <b>${wonK(o.Y)}</b> · 지불 <b>${wonK(o.V)}</b></span>${put(o)}</div>`;
+  let h = `<div class="fh">지난 운임 · ${esc(!r.level && opt.from ? opt.from : r.from)} → ${esc(!r.level && opt.to ? opt.to : r.to)}<small>운송대장 ${ymdShort(r.meta.last)}까지${r.level ? ' · 지역을 넓혀서 찾았어요' : ''}</small></div>`;
+  if (r.same && r.same.length) h += `<div><div class="note" style="margin-bottom:4px">같은 거래처 · 최근 ${r.same.length}건 (전체 ${r.sameN}건)</div>${r.same.slice(0, opt.fill ? 3 : 6).map(row).join('')}</div>`;
+  if (r.Y || r.V) h += `<div class="band">같은 노선 전체 <b>${r.total}</b>건 · 청구 보통 <b>${wonK(r.Y && r.Y.med)}</b> (${wonK(r.Y && r.Y.min)}~${wonK(r.Y && r.Y.max)}) · 지불 보통 <b>${wonK(r.V && r.V.med)}</b> (${wonK(r.V && r.V.min)}~${wonK(r.V && r.V.max)})</div>`;
+  if (r.cars && r.cars.length > 1) h += `<div class="cars">${r.cars.map(c => `<span class="chip">${esc(c.car)} ${c.n}건 · 청구 ${wonK(c.Y)} · 지불 ${wonK(c.V)}</span>`).join('')}</div>`;
+  if (!opt.fill && r.recent && r.recent.length) h += `<div><div class="note" style="margin-bottom:4px">이 노선 최근 (모든 거래처)</div>${r.recent.map(row).join('')}</div>`;
+  return h;
+}
+async function loadFareFor(e){
+  const box = $('fareBox'); box.innerHTML = '';
+  if (!e || e.excelOnly || !e.loadArea || !e.unloadArea || e.loadArea === '?' || e.unloadArea === '?') return;
+  const key = e.id || 'new';
+  box.dataset.for = key;
+  box.innerHTML = `<div class="fh">지난 운임<small>찾는 중…</small></div>`;
+  const r = await getFare(e.loadArea, e.unloadArea, companyOf(e.customer));
+  if (box.dataset.for !== key || mode !== 'p3') return;
+  box.innerHTML = fareHtml(r, { fill: true, quiet: true, from: e.loadArea, to: e.unloadArea });
+}
+$('fareBox').addEventListener('click', ev => {
+  const b = ev.target.closest('button.put'); if (!b) return;
+  if (b.dataset.y) $('charge').value = String(Number(b.dataset.y) / 1000);
+  if (b.dataset.v) $('pay').value = String(Number(b.dataset.v) / 1000);
+  refresh3();
+  toast('지난 금액을 넣었어요. 이번 건에 맞게 고쳐도 돼요', true);
+});
+
+/* 찾기 화면: 기사·거래처 ↔ 운임 */
+let sMode = 'who';
+$('sMode').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-m]'); if (!b) return;
+  sMode = b.dataset.m;
+  $('sMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  $('sBox').style.display = sMode === 'who' ? '' : 'none';
+  $('sHint').style.display = sMode === 'who' && !$('sq').value.trim() ? '' : 'none';
+  $('fBox').style.display = sMode === 'fare' ? '' : 'none';
+  $('sOut').innerHTML = '';
+  if (sMode === 'who') runSearch(); else setTimeout(() => $('fFrom').focus(), 30);
+});
+async function runFare(){
+  const from = $('fFrom').value.trim(), to = $('fTo').value.trim(), co = $('fCo').value.trim();
+  if (!from || !to) { $('sOut').innerHTML = '<div class="s-note">상차지와 하차지를 넣어 주세요.</div>'; return; }
+  $('sOut').innerHTML = '<div class="fare"><div class="fh">지난 운임<small>찾는 중…</small></div></div>';
+  const r = await getFare(from, to, co);
+  $('sOut').innerHTML = `<div class="fare">${fareHtml(r, { showCo: true, from, to })}</div>`;
+}
+$('fGo').onclick = runFare;
+['fFrom', 'fTo', 'fCo'].forEach(id => $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') { runFare(); if (isPhone()) ev.target.blur(); } }));
+
+/* ============================== 이번 달 현황 ============================== */
+let statYm = '';
+function thisYm(){ return ymd(new Date()).slice(0, 7); }
+function shiftYm(ym, d){ const [y, m] = ym.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); }
+function openStats(){ cur = null; editing = false; statYm = statYm || thisYm(); show('pStats'); }
+$('sumMonth').onclick = openStats;
+$('stPrev').onclick = () => { statYm = shiftYm(statYm || thisYm(), -1); renderStats(); };
+$('stNext').onclick = () => { statYm = shiftYm(statYm || thisYm(), 1); renderStats(); };
+const statCache = new Map();
+function money(v){ if (!isPhone() || Math.abs(v) < 1000000) return won(v) || '0'; return `${Math.round(v / 10000).toLocaleString('ko-KR')}만`; }
+function pct(a, b){ if (!b) return ''; const p = Math.round((a - b) / Math.abs(b) * 100); return `<span class="${p >= 0 ? 'up' : 'dn'}">${p >= 0 ? '+' : ''}${p}%</span>`; }
+async function renderStats(){
+  const ym = statYm || thisYm(), [y, m] = ym.split('-').map(Number);
+  const isNow = ym === thisYm();
+  $('stTitle').textContent = isNow ? `이번 달 현황 · ${m}월` : `${y}년 ${m}월 현황`;
+  $('stNext').disabled = ym >= thisYm();
+  $('stOut').innerHTML = '<div class="s-note">계산하는 중…</div>';
+  let r;
+  try {
+    if (!statCache.has(ym) || isNow) statCache.set(ym, api('monthStats', { ym }, { noRev: true }));
+    r = await statCache.get(ym);
+  } catch (e) {
+    statCache.delete(ym);
+    $('stOut').innerHTML = `<div class="s-note">${/모르는 요청/.test(e.message) ? '서버를 새 버전으로 바꾸면 이번 달 현황이 보여요. (하서 설정)' : esc(e.message)}</div>`;
+    return;
+  }
+  if ((statYm || thisYm()) !== ym || mode !== 'pStats') return;
+  const c = r.cur, meta = r.meta || {};
+  if (!meta.name && !c.n) { $('stOut').innerHTML = '<div class="s-note">운송대장이 연결되면 달마다 건수·청구·지불·차액이 보여요. (하서 설정)</div>'; return; }
+  const cmpBase = isNow && r.prevCut ? r.prevCut : r.prev, cmpLY = isNow && r.lastYearCut ? r.lastYearCut : r.lastYear;
+  const cmpLabel = isNow ? `${r.cut}일까지` : '';
+  const line = (k) => `<div class="cmp">지난달${cmpLabel ? ' ' + cmpLabel : ''} ${k === 'n' ? cmpBase.n + '건' : money(cmpBase[k])} ${pct(c[k], cmpBase[k])}<br>작년 ${m}월${cmpLabel ? ' ' + cmpLabel : ''} ${k === 'n' ? cmpLY.n + '건' : money(cmpLY[k])} ${pct(c[k], cmpLY[k])}</div>`;
+  const card = (label, val, k, cls, unit) => `<div class="stat ${cls || ''}"><span>${label}</span><b>${val}<small>${unit}</small></b>${cmpBase && cmpLY ? line(k) : ''}</div>`;
+  let h = `<div class="stats4">${card('운송', c.n, 'n', '', '건')}${card('청구 합계', money(c.Y), 'Y', '', '원')}${card('지불 합계', money(c.V), 'V', '', '원')}${card('차액 (청구 − 지불)', money(c.D), 'D', 'good', '원')}</div>`;
+  h += `<div class="s-note">${meta.name ? `운송대장 「${esc(meta.name)}」 ${ymdShort(meta.last)}까지` : '운송대장 없음'}${r.app && r.app.n ? ` + 아직 대장에 안 들어간 앱 접수 ${r.app.n}건` : ''} 기준 · 차액은 보험료·부가세 빼기 전 금액이에요${isNow ? ' · 지난달·작년은 같은 날짜까지 비교' : ''}</div>`;
+  // 일별 막대
+  const days = new Date(y, m, 0).getDate(), bd = c.byDay || {}, mx = Math.max(1, ...Object.values(bd));
+  let bars = '', xs = '';
+  for (let d = 1; d <= days; d++) {
+    const key = `${ym}-${String(d).padStart(2, '0')}`, n = bd[key] || 0, wd = new Date(y, m - 1, d).getDay();
+    bars += `<div class="${key === ymd(new Date()) ? 'td' : (wd === 0 || wd === 6) && !n ? 'we' : ''}" style="height:${Math.round(n / mx * 100)}%" title="${m}/${d} ${n}건"></div>`;
+    xs += `<span>${d === 1 || d % 5 === 0 ? d : ''}</span>`;
+  }
+  h += `<div class="blk"><h3>날짜별 건수</h3><div class="bars">${bars}</div><div class="bars-x">${xs}</div></div>`;
+  if (c.byCo && c.byCo.length) h += `<div class="blk"><h3>거래처별</h3><table class="tbl"><tr><th>거래처</th><th>건수</th><th>청구</th><th>차액</th></tr>${c.byCo.map(o => `<tr><td>${esc(o.co)}</td><td>${o.n}</td><td>${money(o.Y)}</td><td>${money(o.D)}</td></tr>`).join('')}</table></div>`;
+  $('stOut').innerHTML = h;
+}
+
+
+/* ============================== 보낼 글: 기사님 문자 · 거래처 배차 알림 ============================== */
+function openMsg(kind){
+  const e = cur; if (!e) return;
+  refresh3();
+  const drv = kind === 'drv';
+  $('msgTitle').textContent = drv ? '📱 기사님께 보낼 문자' : '💬 거래처에 보낼 배차 알림';
+  $('msgHint').textContent = drv
+    ? (e.phone ? `받는 사람: ${e.phone} · 글은 고쳐서 보내도 돼요` : '기사님 전화번호를 넣으면 폰에서 문자 앱으로 바로 열려요 · 글은 고쳐서 보내도 돼요')
+    : '복사해서 거래처 카톡방에 붙여넣어요. 기사님께 드리는 금액(지불)은 들어가지 않아요.';
+  $('msgText').value = drv ? driverMsg(e) : customerMsg(e);
+  $('msgSms').style.display = drv && isPhone() && String(e.phone || '').replace(/\D/g, '').length >= 9 ? '' : 'none';
+  $('msgModal').classList.add('on');
+}
+$('btnDrvMsg').onclick = () => openMsg('drv');
+$('btnCoMsg').onclick = () => openMsg('co');
+$('msgClose').onclick = () => $('msgModal').classList.remove('on');
+$('msgModal').addEventListener('click', ev => { if (ev.target === $('msgModal')) $('msgModal').classList.remove('on'); });
+$('msgCopy').onclick = async () => {
+  const t = $('msgText').value;
+  try { await navigator.clipboard.writeText(t); } catch (e) { $('msgText').select(); try { document.execCommand('copy'); } catch (e2) {} }
+  $('msgCopy').textContent = '✓ 복사했어요'; setTimeout(() => { $('msgCopy').textContent = '복사하기'; }, 1600);
+};
+$('msgSms').onclick = () => {
+  const num = String(cur && cur.phone || '').replace(/\D/g, '');
+  const sep = /iPhone|iPad/i.test(navigator.userAgent) ? '&' : '?';
+  location.href = `sms:${num}${sep}body=${encodeURIComponent($('msgText').value)}`;
+};

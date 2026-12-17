@@ -286,4 +286,49 @@ function fileName(e){
 }
 function bundleName(date, n){ return `${mmdd(date)}_하루치_${n}건.pdf`; }
 
-if (typeof module !== 'undefined') module.exports = { REF, parseAmount, calc, insFee, parseOrder, guessArea, ledgerCustomer, draftFromRaw, ledgerRow, applyExcelEdits, fileName, bundleName, fmtPhone, dateFromLoad, timeMemo, setRef: r => { REF = r; } };
+/* ---------- 보낼 글 (예시 문구 — 아빠가 실제로 쓰시는 문구로 여기만 바꾸면 됨) ---------- */
+/** 주소 줄들에서 「○○/○○동」처럼 시·군 + 동·리 (주소처럼 생긴 줄만 봄 — 「대리」 같은 직함 안 걸리게) */
+function shortPlace(lines, fallback, noCity){
+  const all = (lines || []).map(String);
+  const addr = all.filter(x => /\d/.test(x) && /[가-힣](시|군|구|읍|면|동|리|로|길)(\s|\d|$|[\/,)])/.test(x));
+  const txt = (addr.length ? addr : all.slice(0, 1)).join(' ');
+  const big = (txt.match(/(서울|인천|부산|대구|광주|대전|울산|세종)(?=특별시|광역시|시|\s|$)/) || [])[1] || '';
+  const city = big || (txt.match(/([가-힣]{2,4})(?:시|군)(?=\s|$|[^가-힣])/) || [])[1] || '';
+  const dong = (txt.match(/[가-힣]{1,6}(?:동|리)(?=[\s\d\/,)]|$)/) || [])[0] || '';
+  const gu = (txt.match(/[가-힣]{1,4}구(?=[\s\d\/,)]|$)/) || [])[0] || '';
+  const small = dong || gu;
+  if (city && small) return noCity ? small : `${city}/${small}`;
+  return small || city || String(fallback || '').split(',')[0];
+}
+/** 금액을 「9만원」 「12만5천원」으로 */
+function manwon(n){
+  if (n == null || Number.isNaN(n)) return '';
+  const man = Math.floor(n / 10000), rest = Math.round((n % 10000) / 1000);
+  return man ? `${man}만${rest ? rest + '천' : ''}원` : `${Math.round(n / 1000)}천원`;
+}
+/** 기사님께 보낼 문자 (예시) */
+function driverMsg(e){
+  const L = [];
+  const loads = (e.loadBlocks && e.loadBlocks.length) ? e.loadBlocks : (e.loadAddrs || []).map(a => [a]);
+  const unloads = (e.unloadBlocks && e.unloadBlocks.length) ? e.unloadBlocks : (e.unloadAddrs || []).map(a => [a]);
+  loads.forEach((b, i) => { L.push(`${[e.loadDate, e.loadTime].filter(Boolean).join(' ')} 상차${loads.length > 1 ? ' ' + (i + 1) : ''}`); b.forEach(x => L.push(x)); L.push(''); });
+  unloads.forEach((b, i) => { L.push(`${[e.unloadDate, e.unloadTime].filter(Boolean).join(' ')} 하차${unloads.length > 1 ? ' ' + (i + 1) : ''}`); b.forEach(x => L.push(x)); L.push(''); });
+  const cargo = [e.cargo, e.pallets && !/파레트|파렛|plt/i.test(e.cargo || '') ? e.pallets + '파렛' : '', e.boxes && !/박스/.test(e.cargo || '') ? e.boxes + '박스' : ''].filter(Boolean).join(' / ');
+  if (cargo) L.push(`짐: ${cargo}`);
+  if (e.notes) L.push(e.notes);
+  L.push('상차·하차 후 짐 사진 찍어서 꼭 보내주세요');
+  return L.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/** 거래처 카톡방에 보낼 배차 알림 (하서가 알려 준 모양) — 지불 금액은 절대 안 넣음, 청구(운임)만 */
+function customerMsg(e){
+  const from = shortPlace((e.loadBlocks || [])[0] || e.loadAddrs || [], e.loadArea, true);   // 상차지는 동·리만
+  const to = shortPlace((e.unloadBlocks || [])[0] || e.unloadAddrs || [], e.unloadArea);
+  const car = String(e.car || '').trim();
+  const L = [`${companyOf(e.customer)}/${from}-${to} 기사님입니다`];
+  L.push([k4(e.plate) || e.plate || '', e.phone || ''].filter(Boolean).join('/'));
+  if (e.charge != null && !Number.isNaN(e.charge)) L.push(`운임은 ${manwon(e.charge)} 부가세 별도입니다`);
+  if (e.loadTime) L.push(`${e.loadTime} 상차 예정입니다`);
+  if (car) L.push(/^\d+(\.\d+)?\s*(t|톤)$/i.test(car) ? `${car.replace(/\s/g, '')}카고 차량입니다` : `${car} 차량입니다`);
+  return L.filter(Boolean).join('\n');
+}
+if (typeof module !== 'undefined') module.exports = { driverMsg, customerMsg, shortPlace, manwon, REF, parseAmount, calc, insFee, parseOrder, guessArea, ledgerCustomer, draftFromRaw, ledgerRow, applyExcelEdits, fileName, bundleName, fmtPhone, dateFromLoad, timeMemo, setRef: r => { REF = r; } };
