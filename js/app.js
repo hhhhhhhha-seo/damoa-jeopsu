@@ -98,7 +98,7 @@ async function boot(){
   setSync('wait', '불러오는 중…');
   try { const cached = localStorage.getItem(REF_KEY); if (cached) REF = JSON.parse(cached); } catch (e) {}
   try {
-    const from = ymd(new Date(Date.now() - 45 * 864e5));
+    const from = ymd(new Date(Date.now() - 45 * 864e5)); loadedFrom = from;
     const [s, r] = await Promise.all([api('sync', { from }), api('ref')]);
     entries = []; mergeRecs(s.recs); syncedRev = serverRev;
     if (r.ref) { REF = r.ref; try { localStorage.setItem(REF_KEY, JSON.stringify(r.ref)); } catch (e) {} }
@@ -110,6 +110,19 @@ async function boot(){
   } catch (e) { setSync('err', e.message); }
 }
 let me = null;
+let loadedFrom = '9999-12-31';
+/* 45일보다 예전 날짜로 가면 그 날짜부터 기록을 더 불러옴 */
+async function loadOlder(d){
+  if (!(d < loadedFrom) || !localStorage.getItem(TOKEN_KEY)) return;
+  setSync('wait', '예전 기록 불러오는 중…');
+  try { const s = await api('sync', { from: d }); mergeRecs(s.recs); loadedFrom = d; setSync('ok'); }
+  catch (e) { setSync('err', e.message); }
+}
+async function goDay(d){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return;
+  day = d; closePanel(); renderAll();
+  if (d < loadedFrom) { await loadOlder(d); renderAll(); }
+}
 async function pull(){
   if (!localStorage.getItem(TOKEN_KEY) || busy || document.hidden) return;
   try {
@@ -187,7 +200,7 @@ function driverBadge(e){
   const t = e.carrier === '직접' ? `직접 ${k4(e.plate)} ${e.driver || ''}` : `${e.carrier || ''} ${k4(e.plate) || e.plate || ''}`;
   return `<span class="badge k">${esc(t.trim())}</span>`;
 }
-function shiftDay(n){ const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); day = ymd(d); closePanel(); renderAll(); }
+function shiftDay(n){ const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); goDay(ymd(d)); }
 function show(m){
   mode = m;
   ['pIdle', 'p1', 'p2', 'p3'].forEach(id => $(id).classList.toggle('on', id === (m === 'idle' ? 'pIdle' : m)));
@@ -561,7 +574,12 @@ $('setModal').addEventListener('click', ev => { if (ev.target === $('setModal'))
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { cur = null; editing = false; show('idle'); });
 document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { cur = null; show('idle'); });
 $('dPrev').onclick = () => shiftDay(-1); $('dNext').onclick = () => shiftDay(1);
-$('dToday').onclick = () => { day = ymd(new Date()); closePanel(); };
+$('dToday').onclick = () => goDay(ymd(new Date()));
+$('dBtn').onclick = () => {
+  const p = $('dPick'); p.value = day;
+  try { p.showPicker(); } catch (e) { p.style.pointerEvents = 'auto'; p.focus(); p.click(); p.style.pointerEvents = ''; }
+};
+$('dPick').onchange = ev => goDay(ev.target.value);
 function renderAll(){ renderList(); if (mode === 'idle') renderIdle(); }
 $('ver').textContent = CFG.VERSION;
 show('idle');
