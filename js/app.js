@@ -1,0 +1,561 @@
+/* 다모아 접수 — 화면 (v3: 회사 구글 계정에 저장) */
+'use strict';
+const $ = id => document.getElementById(id);
+const CFG = window.DAMOA;
+const TOKEN_KEY = 'damoa-token', REF_KEY = 'damoa-ref', API_KEY = 'damoa-api';
+const apiUrl = () => CFG.API_URL || localStorage.getItem(API_KEY) || '';
+const isPhone = () => window.matchMedia('(max-width:899px)').matches;
+
+/* ============================== 서버 ============================== */
+async function api(op, body, opt){
+  const url = apiUrl();
+  if (!url) throw new Error('서버 주소가 아직 없어요');
+  const payload = Object.assign({ op, token: localStorage.getItem(TOKEN_KEY) || '' }, body || {});
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', credentials: 'omit' });
+  } catch (e) { const err = new Error('인터넷 연결을 확인해 주세요'); err.net = true; throw err; }
+  let j;
+  try { j = await res.json(); } catch (e) { throw new Error('서버 대답을 못 읽었어요 (' + res.status + ')'); }
+  if (j.auth === false && op !== 'login') { localStorage.removeItem(TOKEN_KEY); showLogin('다시 로그인해 주세요'); throw new Error(j.error); }
+  if (!j.ok) throw new Error(j.error || '서버 오류');
+  if (j.rev != null && !(opt && opt.noRev)) serverRev = Math.max(serverRev, j.rev);
+  return j;
+}
+
+/* ============================== 상태 ============================== */
+let entries = [];            // 건 목록 (서버 기록 → 화면용)
+let serverRev = 0, syncedRev = 0;
+let day = ymd(new Date());
+let filter = 'all', showDeleted = false;
+let mode = 'idle';           // idle | p1 | p2 | p3
+let cur = null, editing = false, lastSaved = null, busy = false;
+
+function toEntry(r){
+  const e = Object.assign({}, r.data || {});
+  e.id = r.id; e.date = r.date; e.seq = r.seq; e.cancel = r.status === '삭제'; e.rev = r.rev;
+  e.pdfDirty = r.pdfDirty; e.source = r.source; e.excelOnly = !!(r.data && r.data.excelOnly);
+  e.updated = r.updated; e.by = r.by;
+  e.edits = r.edits || null;
+  e._keep = applyExcelEdits(e, r.edits);                    // 엑셀에서 고친 칸 → 화면 칸
+  if (e.excelOnly && r.ledger) e._cells = r.ledger.cells || {};
+  return e;
+}
+function mergeRecs(list){
+  (list || []).forEach(r => {
+    const i = entries.findIndex(x => x.id === r.id), e = toEntry(r);
+    if (i >= 0) entries[i] = e; else entries.push(e);
+  });
+}
+const dayEntries = d => entries.filter(x => x.date === d).sort((a, b) => a.seq - b.seq);
+const editedCols = e => e.edits ? Object.keys(e.edits.cells || {}).concat(Object.keys(e.edits.notes || {}).map(c => c + '메모')) : [];
+
+/* ============================== 로그인 ============================== */
+function deviceName(){
+  const u = navigator.userAgent;
+  const kind = /Android/i.test(u) ? (/SM-|Galaxy|Samsung/i.test(u) ? '갤럭시' : '안드로이드') : /iPhone|iPad/i.test(u) ? '아이폰' : /Windows/i.test(u) ? '윈도우 PC' : /Mac/i.test(u) ? '맥' : '기기';
+  const d = new Date();
+  return `${kind} · ${d.getMonth() + 1}/${d.getDate()} 로그인`;
+}
+function showLogin(msg){
+  $('login').classList.add('on');
+  $('loginErr').textContent = msg || '';
+  $('apiBox').style.display = apiUrl() ? 'none' : '';
+  if (window.google && google.accounts && google.accounts.id) renderGoogleButton();
+}
+let gisReady = false;
+function renderGoogleButton(){
+  if (!window.google || !google.accounts || !google.accounts.id) return;
+  if (!gisReady) {
+    google.accounts.id.initialize({ client_id: CFG.CLIENT_ID, callback: onCredential, auto_select: false, ux_mode: 'popup', use_fedcm_for_prompt: true });
+    gisReady = true;
+  }
+  $('gbtn').innerHTML = '';
+  google.accounts.id.renderButton($('gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 300, locale: 'ko' });
+}
+window.onGisLoad = () => { if ($('login').classList.contains('on')) renderGoogleButton(); };
+async function onCredential(resp){
+  $('loginErr').textContent = '확인하는 중…';
+  try {
+    const j = await api('login', { idToken: resp.credential, deviceName: deviceName() });
+    localStorage.setItem(TOKEN_KEY, j.token);
+    $('login').classList.remove('on');
+    await boot();
+  } catch (e) { $('loginErr').textContent = e.message; }
+}
+$('apiSave').onclick = () => {
+  const v = $('apiIn').value.trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(v)) { $('loginErr').textContent = '「https://script.google.com/macros/s/…/exec」 주소를 넣어 주세요'; return; }
+  localStorage.setItem(API_KEY, v); $('loginErr').textContent = ''; $('apiBox').style.display = 'none';
+};
+
+/* ============================== 시작 · 동기화 ============================== */
+async function boot(){
+  if (!localStorage.getItem(TOKEN_KEY) || !apiUrl()) { showLogin(); return; }
+  setSync('wait', '불러오는 중…');
+  try { const cached = localStorage.getItem(REF_KEY); if (cached) REF = JSON.parse(cached); } catch (e) {}
+  try {
+    const from = ymd(new Date(Date.now() - 45 * 864e5));
+    const [s, r] = await Promise.all([api('sync', { from }), api('ref')]);
+    entries = []; mergeRecs(s.recs); syncedRev = serverRev;
+    if (r.ref) { REF = r.ref; try { localStorage.setItem(REF_KEY, JSON.stringify(r.ref)); } catch (e) {} }
+    me = (await api('me')) ;
+    setSync('ok');
+    renderAll();
+    if (!me.hasSettings) toast('⚙ 설정에서 「설정데이터」를 먼저 올려 주세요 (하서용)', true);
+    redoDirtyPdfs();
+  } catch (e) { setSync('err', e.message); }
+}
+let me = null;
+async function pull(){
+  if (!localStorage.getItem(TOKEN_KEY) || busy || document.hidden) return;
+  try {
+    const s = await api('sync', { since: syncedRev });
+    if (s.recs.length) { mergeRecs(s.recs); renderAll(); redoDirtyPdfs(); }
+    syncedRev = serverRev;
+    if (syncState !== 'busy') setSync('ok');
+  } catch (e) { if (e.net) setSync('err', e.message); }
+}
+setInterval(pull, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+
+let syncState = 'wait', okAt = null;
+function setSync(state, msg){
+  syncState = state;
+  if (state === 'ok') okAt = new Date();
+  const t = okAt ? `${okAt.getHours()}:${String(okAt.getMinutes()).padStart(2, '0')}` : '';
+  const txt = state === 'ok' ? `✓ 구글에 저장됨 ${t}` : state === 'busy' ? (msg || '구글에 올리는 중…') : state === 'err' ? `⚠ ${msg || '연결 안 됨'} · 눌러서 다시` : (msg || '');
+  $('sync').textContent = txt; $('sync').className = 'sync ' + state;
+  $('syncDot').className = 'dot ' + state;
+}
+$('sync').onclick = () => { if (syncState === 'err') { pull(); runQueue(); } };
+
+/* ============================== PDF · 접수대장 올리기 (뒤에서) ============================== */
+const pending = new Set();      // PDF 다시 만들 날짜
+const dayKeys = {};            // 날짜별 서버 기준표 (하루치 묶음이 최신인지 확인용)
+let running = false, flushTimer = null;
+function queueDay(d){ pending.add(d); runQueue(); }
+function redoDirtyPdfs(){
+  entries.filter(e => e.pdfDirty && !e.cancel && !e.excelOnly && e.raw).forEach(e => pending.add(e.date));
+  runQueue();
+}
+async function runQueue(){
+  if (running || !pending.size) return;
+  running = true;
+  try {
+    await loadFonts();
+    while (pending.size) {
+      const d = pending.values().next().value;
+      setSync('busy', `${+d.slice(5, 7)}/${+d.slice(8, 10)} 종이(PDF) 올리는 중…`);
+      let key = dayKeys[d] || null, ok = false;
+      for (let tries = 0; tries < 4 && !ok; tries++) {
+        const list = dayEntries(d);
+        const live = list.filter(x => !x.cancel);
+        const files = live.filter(x => !x.excelOnly && x.pdfDirty).map(x => ({ id: x.id, name: fileName(x), b64: pdfB64(makeOne(x)) }));
+        const bundle = live.length ? { name: bundleName(d, live.length), b64: pdfB64(makeBundle(d, list)) } : null;
+        const j = await api('putPdfs', { date: d, dayKey: key, files, bundle });
+        if (j.stale) { mergeRecs(j.day); key = dayKeys[d] = j.dayKey; continue; }
+        files.forEach(f => { const e = entries.find(x => x.id === f.id); if (e) e.pdfDirty = false; });
+        ok = true;
+      }
+      pending.delete(d);
+    }
+    setSync('busy', '접수대장.xlsx 만드는 중…');
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flush, 800);
+  } catch (e) {
+    setSync('err', e.net ? '연결 안 됨' : e.message);
+  } finally { running = false; }
+}
+async function flush(){
+  try {
+    const j = await api('flush');
+    if (j.read && (j.read.changed || j.read.added)) { await pull(); toast(`엑셀에서 고친 ${j.read.changed}건${j.read.added ? ` · 새 줄 ${j.read.added}건` : ''}을 가져왔어요`, true); }
+    setSync('ok');
+  } catch (e) { setSync('err', e.net ? '연결 안 됨' : e.message); }
+}
+
+/* ============================== 화면 ============================== */
+function toast(msg, force){ if (!force && !isPhone()) return; const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3200); }
+function driverBadge(e){
+  if (e.cancel) return '<span class="badge x">삭제됨</span>';
+  if (e.excelOnly) return '<span class="badge k">엑셀에서 넣은 줄</span>';
+  if (!hasDriver(e)) return '<span class="badge o">기사 미정</span>';
+  const t = e.carrier === '직접' ? `직접 ${k4(e.plate)} ${e.driver || ''}` : `${e.carrier || ''} ${k4(e.plate) || e.plate || ''}`;
+  return `<span class="badge k">${esc(t.trim())}</span>`;
+}
+function shiftDay(n){ const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); day = ymd(d); closePanel(); renderAll(); }
+function show(m){
+  mode = m;
+  ['pIdle', 'p1', 'p2', 'p3'].forEach(id => $(id).classList.toggle('on', id === (m === 'idle' ? 'pIdle' : m)));
+  $('app').className = 'app ' + (m === 'idle' ? 'mode-list' : 'mode-panel');
+  if (m === 'p1') renderP1(); if (m === 'p2') renderP2(); if (m === 'p3') renderP3(); if (m === 'idle') renderIdle();
+  renderList();
+  if (isPhone()) window.scrollTo(0, 0);
+}
+function closePanel(){ cur = null; editing = false; show('idle'); }
+function nextSeqGuess(d){ return Math.max(0, ...entries.filter(x => x.date === d).map(x => x.seq)) + 1; }
+
+function renderList(){
+  $('dLabel').textContent = dayLabel(day);
+  const list = dayEntries(day);
+  const live = list.filter(x => !x.cancel);
+  const todo = live.filter(x => !hasDriver(x) && !x.excelOnly);
+  $('tAll').textContent = `전체 ${live.length}`; $('tTodo').textContent = `기사 미정 ${todo.length}`;
+  $('tAll').classList.toggle('on', filter === 'all'); $('tTodo').classList.toggle('on', filter === 'todo');
+  const deleted = list.filter(x => x.cancel);
+  const shown = (filter === 'todo' ? todo : live).concat(showDeleted ? deleted : []);
+  $('btnDeleted').style.display = deleted.length ? '' : 'none';
+  $('btnDeleted').textContent = showDeleted ? '🗑 삭제한 건 숨기기' : `🗑 삭제한 건 ${deleted.length}개 보기`;
+  let draft = '';
+  if (cur && !cur.id && mode !== 'idle' && mode !== 'p1' && dateFromLoad(cur.loadDate, day) === day) {
+    draft = `<div class="li draft"><div class="a"><span class="no">${String(nextSeqGuess(day)).padStart(2, '0')}</span><b>${esc(companyOf(cur.customer) || '새 주문')}</b><span class="badge gr">입력 중</span></div><div class="z">${esc(route(cur))}${cur.bigo ? ' · ' + esc(cur.bigo) : ''}</div></div>`;
+  }
+  let html = shown.map(e => `<button class="li${cur && cur.id === e.id ? ' sel' : ''}${e.cancel ? ' cancel' : ''}" data-id="${e.id}">
+      <div class="a"><span class="no">${String(e.seq).padStart(2, '0')}</span><b>${esc(companyOf(e.customer))}</b>${driverBadge(e)}</div>
+      <div class="z">${esc(route(e))}${e.bigo ? ' · ' + esc(e.bigo) : ''}${e.edits ? ' · <span class="xl">엑셀에서 고침</span>' : ''}</div></button>`).join('') + draft;
+  if (!html) html = `<div class="empty">${filter === 'todo' ? '기사 미정 건이 없어요.' : '이 날짜에 접수한 건이 아직 없어요.<br>「＋ 카톡 주문 붙여넣기」로 시작해요.'}</div>`;
+  $('list').innerHTML = html;
+}
+$('list').addEventListener('click', ev => {
+  const b = ev.target.closest('button.li'); if (!b) return;
+  const e = entries.find(x => x.id === b.dataset.id); if (!e) return;
+  cur = JSON.parse(JSON.stringify(e)); editing = false; lastSaved = null;
+  show(e.excelOnly ? 'p2' : 'p3');
+});
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { filter = b.dataset.f; renderList(); });
+function renderIdle(){
+  const live = dayEntries(day).filter(x => !x.cancel), todo = live.filter(x => !hasDriver(x) && !x.excelOnly);
+  $('idleOk').innerHTML = lastSaved ? `<div class="ok">✓ ${esc(lastSaved)}</div>` : '';
+  $('idleCount').innerHTML = live.length ? `${dayLabel(day)} · ${live.length}건${todo.length ? ` · 기사 미정 ${todo.length}건` : ''}` : '';
+}
+
+/* ---------- ① 붙여넣기 ---------- */
+function startNew(){ cur = null; editing = false; lastSaved = null; $('raw').value = ''; show('p1'); setTimeout(() => $('raw').focus(), 50); }
+function renderP1(){ $('btnNext1').disabled = !$('raw').value.trim(); }
+$('btnAdd').onclick = startNew; $('btnFab').onclick = startNew;
+$('raw').addEventListener('input', renderP1);
+$('raw').addEventListener('paste', () => setTimeout(() => { if ($('raw').value.trim().length > 10) goP2FromRaw(); }, 60));
+$('btnNext1').onclick = goP2FromRaw;
+$('btnClip').onclick = async () => {
+  try {
+    const t = await navigator.clipboard.readText();
+    if (!t || !t.trim()) { toast('복사한 글이 없어요. 카톡에서 주문 글을 먼저 복사해 주세요', true); return; }
+    $('raw').value = t; goP2FromRaw();
+  } catch (e) { $('raw').focus(); toast('여기에 바로 붙여넣어 주세요 (Ctrl+V · 폰은 길게 눌러 붙여넣기)', true); }
+};
+function goP2FromRaw(){
+  const raw = $('raw').value; if (!raw.trim()) return;
+  cur = draftFromRaw(raw); editing = false;
+  show('p2');
+}
+
+/* ---------- ② 주문 확인 ---------- */
+function stepsHtml(n){
+  const names = ['붙여넣기', '주문 확인', '기사 · 금액'];
+  return names.map((t, i) => `<span class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><i>${i + 1 < n ? '✓' : i + 1}</i>${t}</span>`).join('<em>—</em>');
+}
+const EDIT_FIELDS = [
+  ['customer', '거래처 (운송대장에 적는 이름)', 'full'], ['loadDate', '상차 날짜'], ['loadTime', '상차 시간'],
+  ['unloadDate', '하차 날짜'], ['unloadTime', '하차 시간'], ['loadArea', '상차 지역 (대장용 짧게)'], ['unloadArea', '하차 지역 (대장용 짧게)'],
+  ['ton', '요청 톤수'], ['pallets', '파렛'], ['boxes', '박스'], ['bigo', '비고 (2곳상차·왕복 등)'], ['shop', '상호명 (대장 H칸)'], ['notes', '기타 요청', 'full']
+];
+function editedNotice(e){
+  const cols = editedCols(e);
+  if (!cols.length) return '';
+  const names = [...new Set(cols.map(c => c.endsWith('메모') ? (COL_LABEL[c.slice(0, -2)] || c.slice(0, -2)) + ' 메모' : (COL_LABEL[c] || c)))];
+  return `<div class="xlnote">엑셀(접수대장)에서 고친 칸: ${esc(names.join(', '))} — 아래에 반영돼 있어요</div>`;
+}
+function renderP2(){
+  const e = cur;
+  $('steps2').innerHTML = stepsHtml(2);
+  $('steps2').style.display = e.id ? 'none' : '';
+  if (e.excelOnly) {
+    $('h2title').textContent = `${String(e.seq).padStart(2, '0')}번 — 엑셀에서 넣은 줄`;
+    const c = e._cells || {};
+    const row = (k, v) => v != null && v !== '' ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
+    $('kv').innerHTML = row('거래처', c.D) + row('상차', c.F) + row('하차', c.G) + row('운송사', c.M) + row('차량', c.Q) + row('차종', c.S) + row('청구', won(num(c.Y))) + row('지불', won(num(c.V))) + row('비고', c.AE)
+      + `<dt></dt><dd class="hint">접수대장.xlsx에 엄마아빠가 직접 넣은 줄이라 카톡 원문이 없어요. 고칠 땐 엑셀에서 고쳐 주세요.</dd>`;
+    $('kv').style.display = ''; $('editBox').style.display = 'none';
+    $('btnEdit').style.display = 'none'; $('btnRaw').style.display = 'none'; $('rawView').style.display = 'none';
+    $('err2').textContent = '';
+    $('bottom2').className = 'bottom';
+    $('bottom2').innerHTML = `<button class="btn" id="b2del" style="color:var(--red)">${e.cancel ? '되살리기' : '삭제'}</button><button class="btn pri" id="b2close">닫기</button>`;
+    $('b2close').onclick = closePanel; $('b2del').onclick = () => setCancel(!e.cancel);
+    return;
+  }
+  $('btnEdit').style.display = ''; $('btnRaw').style.display = '';
+  $('h2title').textContent = editing ? '틀린 곳을 고쳐 주세요' : (e.id ? `${String(e.seq).padStart(2, '0')}번 주문 내용` : '이 내용이 맞나요?');
+  const kakaoDiff = e.kakaoCustomer && companyOf(e.customer).replace(/\s/g, '') !== e.kakaoCustomer.replace(/\s/g, '');
+  const parts = (addrs, date, time) => {
+    const head = `<b>${esc([date, time].filter(Boolean).join(' '))}</b>`;
+    const a = (addrs || []).filter(Boolean);
+    if (!a.length) return head;
+    if (a.length === 1) return `${head}<span class="addr">${esc(a[0])}</span>`;
+    return head + a.map((x, i) => `<span class="addr">${'①②③④⑤'[i] || (i + 1) + '.'} ${esc(x)}</span>`).join('');
+  };
+  const cargo = [e.ton, e.pallets ? e.pallets + '파렛' : '', e.boxes ? e.boxes + '박스' : ''].filter(Boolean).join(' · ') || e.cargo || '–';
+  const bigo = (e.bigo ? e.bigo.split(',').map(x => `<span class="chip">${esc(x.trim())}</span>`).join('') : '') + (e.notes ? esc(e.notes) : '');
+  $('kv').innerHTML = editedNotice(e) + `
+    <dt>거래처</dt><dd>${esc(String(e.customer || '').replace(/\//g, ' / '))}${kakaoDiff ? `<span class="sm">카톡엔 「${esc(e.kakaoCustomer)}」</span>` : ''}</dd>
+    <dt>상차</dt><dd>${parts(e.loadAddrs, e.loadDate, e.loadTime)}</dd>
+    <dt>하차</dt><dd>${parts(e.unloadAddrs, e.unloadDate, e.unloadTime)}</dd>
+    <dt>차 · 짐</dt><dd>${esc(cargo)}</dd>
+    ${bigo ? `<dt>비고</dt><dd>${bigo}</dd>` : ''}`;
+  $('kv').style.display = editing ? 'none' : '';
+  $('editBox').style.display = editing ? '' : 'none';
+  if (editing) {
+    $('editBox').innerHTML = EDIT_FIELDS.map(([k, label, cls]) => `<div class="f ${cls || ''}"><label>${label}</label><input data-k="${k}" value="${esc(e[k] || '')}"></div>`).join('')
+      + `<details class="ledger full"><summary>운송대장에 들어갈 모양 보기 (하서용)</summary><pre id="ledgerPre"></pre></details>`;
+    $('editBox').querySelectorAll('input').forEach(inp => inp.oninput = () => { cur[inp.dataset.k] = inp.value; $('ledgerPre').textContent = ledgerPreview(cur); });
+    $('ledgerPre').textContent = ledgerPreview(e);
+  }
+  $('btnEdit').textContent = editing ? '고치기 끝 (확인 화면으로)' : '틀린 곳 고치기';
+  $('rawView').textContent = e.raw || '';
+  $('err2').textContent = '';
+  $('bottom2').className = 'bottom';
+  if (e.id) $('bottom2').innerHTML = `<button class="btn" id="b2save">저장</button><button class="btn pri" id="b2next">기사 · 금액 →</button>`;
+  else $('bottom2').innerHTML = `<button class="btn" id="b2save">기사는 나중에 · 저장</button><button class="btn pri" id="b2next">기사 지금 입력 →</button>`;
+  $('b2save').onclick = () => save();
+  $('b2next').onclick = () => { if (check2()) { editing = false; show('p3'); } };
+}
+const num = v => v === '' || v == null ? null : Number(v);
+function check2(){
+  if (!String(cur.customer || '').trim()) { $('err2').textContent = '거래처가 비어 있어요. 「틀린 곳 고치기」에서 넣어 주세요'; return false; }
+  return true;
+}
+$('btnEdit').onclick = () => { editing = !editing; renderP2(); };
+$('btnRaw').onclick = () => { const v = $('rawView'); const on = v.style.display === 'none'; v.style.display = on ? '' : 'none'; $('btnRaw').textContent = on ? '카톡 원문 닫기' : '카톡 원문 보기'; };
+
+/* ---------- ③ 기사·금액 ---------- */
+const F3 = ['plate', 'phone', 'driver', 'car', 'memo'];
+function renderP3(){
+  const e = cur;
+  $('steps3').innerHTML = stepsHtml(3);
+  $('steps3').style.display = e.id ? 'none' : '';
+  $('sumbar').innerHTML = `${e.id ? `<span style="color:var(--mute)">${String(e.seq).padStart(2, '0')}</span>` : ''}<b>${esc(companyOf(e.customer))}</b><span>${esc(route(e))}</span><span>${esc([e.loadDate, e.loadTime].filter(Boolean).join(' '))}</span><span>${esc(e.ton || '')}</span>${e.bigo ? e.bigo.split(',').map(x => `<span class="chip" style="font-size:14px">${esc(x)}</span>`).join('') : ''}<button class="link" id="btnOrder">주문 보기 · 고치기</button>`;
+  $('btnOrder').onclick = () => { editing = false; show('p2'); };
+  $('xlNote3').innerHTML = editedNotice(e);
+  $('cancelNotice').style.display = e.cancel ? '' : 'none';
+  $('cancelNotice').innerHTML = e.cancel ? '삭제한 건이에요. 되살리려면 아래 「되살리기」를 눌러 주세요.' : '';
+  $('carriers').innerHTML = CARRIERS.map(c => `<button class="${e.carrier === c ? 'on' : ''}" data-c="${c}">${c}</button>`).join('');
+  F3.forEach(k => $(k).value = e[k] || '');
+  if (e.phone) { e.phone = fmtPhone(e.phone); $('phone').value = e.phone; }
+  $('noIns').checked = !!e.noIns;
+  $('charge').value = e.charge != null && !Number.isNaN(e.charge) ? String(e.charge / 1000) : '';
+  $('pay').value = e.pay != null && !Number.isNaN(e.pay) ? String(e.pay / 1000) : '';
+  $('sug').innerHTML = '';
+  $('links3').style.display = e.id ? '' : 'none';
+  $('btnCancel').textContent = e.cancel ? '되살리기' : '삭제';
+  $('btnCancel').style.color = e.cancel ? 'var(--gd)' : 'var(--red)';
+  $('confirmBox').classList.remove('on');
+  $('err3').textContent = '';
+  $('bottom3').className = 'bottom' + (e.id ? ' one' : '');
+  $('bottom3').innerHTML = e.id ? `<button class="btn pri" id="b3save">저장</button>` : `<button class="btn" id="b3prev">← 이전</button><button class="btn pri" id="b3save">저장</button>`;
+  $('b3save').onclick = () => save();
+  if ($('b3prev')) $('b3prev').onclick = () => show('p2');
+  refresh3();
+}
+function refresh3(){
+  const e = cur;
+  $('directRow').style.display = e.carrier === '직접' ? '' : 'none';
+  e.charge = parseAmount($('charge').value); e.pay = parseAmount($('pay').value);
+  $('chargeH').textContent = Number.isNaN(e.charge) ? '숫자만 넣어 주세요' : (e.charge != null ? won(e.charge) + '원' : '천 원 단위로 쳐도 돼요 (150 → 150,000)');
+  $('payH').textContent = Number.isNaN(e.pay) ? '숫자만 넣어 주세요' : (e.pay != null ? won(e.pay) + '원' : '');
+  const c = calc(e);
+  $('vDiff').textContent = c.diff != null && !Number.isNaN(c.diff) ? won(c.diff) : '–';
+  $('vIns').textContent = c.ins === 'x' ? 'x' : (c.ins != null ? won(c.ins) : '–');
+  $('vRemit').textContent = c.remit != null && !Number.isNaN(c.remit) ? won(c.remit) : '–';
+  $('ruleH').textContent = e.carrier === '인성퀵' ? '인성퀵 건은 송금액·보험료를 비워 둬요 (운송대장 규칙)'
+    : e.noIns && e.carrier === '직접' ? '산재·실적 X: 보험료 없이 지불 + 부가세를 송금해요' : '';
+}
+$('carriers').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  cur.carrier = cur.carrier === b.dataset.c ? '' : b.dataset.c;
+  if (cur.carrier !== '직접') cur.noIns = false;
+  $('carriers').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.c === cur.carrier));
+  $('noIns').checked = !!cur.noIns; refresh3();
+});
+$('phone').addEventListener('input', () => {
+  const el = $('phone');
+  const before = el.value.slice(0, el.selectionStart).replace(/\D/g, '').length;
+  const f = fmtPhone(el.value);
+  if (f !== el.value) {
+    el.value = f;
+    let pos = 0, cnt = 0;
+    while (pos < f.length && cnt < before) { if (/\d/.test(f[pos])) cnt++; pos++; }
+    el.setSelectionRange(pos, pos);
+  }
+}, true);
+$('phone').addEventListener('keydown', ev => {
+  const el = $('phone'), p = el.selectionStart;
+  if (ev.key === 'Backspace' && p === el.selectionEnd && p > 1 && el.value[p - 1] === '-') {
+    ev.preventDefault();
+    const digitsBefore = el.value.slice(0, p - 2).replace(/\D/g, '').length;
+    el.value = el.value.slice(0, p - 2) + el.value.slice(p);
+    const f = fmtPhone(el.value); el.value = f;
+    let pos = 0, cnt = 0; while (pos < f.length && cnt < digitsBefore) { if (/\d/.test(f[pos])) cnt++; pos++; }
+    el.setSelectionRange(pos, pos);
+    cur.phone = f; suggest();
+  }
+});
+$('phone').setAttribute('maxlength', '13');
+F3.forEach(k => $(k).addEventListener('input', () => { cur[k] = $(k).value; if (k === 'plate' || k === 'phone') suggest(); }));
+['charge', 'pay'].forEach(k => $(k).addEventListener('input', refresh3));
+$('noIns').addEventListener('change', () => { cur.noIns = $('noIns').checked; refresh3(); });
+function suggest(){
+  const box = $('sug'); box.innerHTML = '';
+  const drivers = (REF && REF.drivers) || [];
+  const pd = $('plate').value.replace(/\D/g, ''), ph = $('phone').value.replace(/\D/g, '');
+  let list = [];
+  if (pd.length >= 4) list = drivers.filter(d => d.k4 === pd.slice(-4));
+  else if (ph.length >= 7) list = drivers.filter(d => String(d.phone || '').replace(/\D/g, '').endsWith(ph.slice(-8)));
+  list.slice(0, 4).forEach(d => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = '예전 기록 · ' + [d.plate, d.name, d.phone, d.car, d.carrier, d.last ? '최근 ' + d.last.slice(5).replace('-', '/') : ''].filter(Boolean).join(' · ') + ' — 누르면 채워져요';
+    b.onclick = () => {
+      cur.plate = d.plate; cur.phone = d.phone;
+      if (d.name) cur.driver = d.name;
+      if (d.car) cur.car = d.car;
+      if (!cur.carrier && CARRIERS.includes(d.carrier)) cur.carrier = d.carrier;
+      F3.forEach(k => $(k).value = cur[k] || '');
+      $('carriers').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.c === cur.carrier));
+      box.innerHTML = ''; refresh3();
+    };
+    box.appendChild(b);
+  });
+}
+$('btnCancel').onclick = () => { if (cur.cancel) { setCancel(false); return; } $('confirmBox').classList.add('on'); };
+$('btnCancelNo').onclick = () => $('confirmBox').classList.remove('on');
+$('btnCancelYes').onclick = () => setCancel(true);
+async function setCancel(v){
+  if (busy) return;
+  busy = true;
+  try {
+    const j = await api('setStatus', { id: cur.id, status: v ? '삭제' : '정상' });
+    mergeRecs(j.day); dayKeys[j.rec.date] = j.dayKey;
+    const e = entries.find(x => x.id === cur.id);
+    lastSaved = v ? `${e.id} ${companyOf(e.customer)} 삭제했어요` : `${e.id} ${companyOf(e.customer)} 되살렸어요`;
+    if (!v) showDeleted = false;
+    toast('✓ ' + lastSaved); cur = null; show('idle');
+    queueDay(e.date);
+  } catch (e) { const el = mode === 'p2' ? $('err2') : $('err3'); el.textContent = e.message; }
+  finally { busy = false; }
+}
+$('btnPrint').onclick = async () => { await loadFonts(); openPdf(makeOne(cur), fileName(cur)); };
+
+/* ---------- 저장 ---------- */
+const DATA_KEYS = ['raw', 'kakaoCustomer', 'contact', 'customer', 'loadDate', 'loadTime', 'unloadDate', 'unloadTime', 'loadAddrs', 'unloadAddrs', 'loadArea', 'unloadArea', 'loadPhone', 'loadBlocks', 'unloadBlocks', 'ton', 'pallets', 'boxes', 'cargo', 'bigo', 'notes', 'shop', 'carrier', 'plate', 'phone', 'driver', 'car', 'noIns', 'memo', 'charge', 'pay'];
+async function save(){
+  if (busy) return;
+  const e = cur;
+  if (mode === 'p3') { e.charge = parseAmount($('charge').value); e.pay = parseAmount($('pay').value); }
+  const errEl = mode === 'p2' ? $('err2') : $('err3');
+  if (!String(e.customer || '').trim()) { errEl.textContent = '거래처가 비어 있어요'; return; }
+  if (Number.isNaN(e.charge) || Number.isNaN(e.pay)) { $('err3').textContent = '금액에는 숫자만 넣어 주세요'; return; }
+  if (e.carrier !== '직접') e.noIns = false;
+  if (e.phone) e.phone = fmtPhone(e.phone);
+  const data = {}; DATA_KEYS.forEach(k => { if (e[k] !== undefined) data[k] = e[k]; });
+  const date = e.id ? e.date : dateFromLoad(e.loadDate, day);
+  const btns = document.querySelectorAll('.bottom .btn'); btns.forEach(b => b.disabled = true);
+  errEl.textContent = '저장하는 중…';
+  busy = true;
+  try {
+    const j = await api('save', { rec: { id: e.id || '', date, data }, ledger: ledgerRow(e), keepEdits: e._keep || null, baseRev: e.rev || 0 });
+    mergeRecs(j.day);
+    const r = j.rec; dayKeys[r.date] = j.dayKey;
+    lastSaved = `${r.id} ${companyOf(data.customer)} 저장했어요` + (hasDriver(e) ? '' : ' (기사 미정)');
+    if (day !== r.date) day = r.date;
+    toast('✓ ' + lastSaved);
+    cur = null; editing = false; show('idle');
+    queueDay(r.date);
+  } catch (err) {
+    errEl.textContent = (err.net ? '인터넷 연결을 확인해 주세요. 입력한 내용은 그대로 있어요.' : err.message);
+  } finally { busy = false; btns.forEach(b => b.disabled = false); }
+}
+
+/* ---------- 운송대장 미리보기 (하서용) ---------- */
+function ledgerPreview(e){
+  const L = ledgerRow(e), c = L.cells, x = calc(e);
+  return [
+    `거래처(D) ${c.D || ''}   전화(E) ${c.E || '없음'}`,
+    `상차지(F) ${c.F || ''}   하차지(G) ${c.G || ''}   상호명(H) ${c.H || '-'}   파렛 ${c.I || '-'} · 박스 ${c.J || '-'}`,
+    `운송사(M) ${c.M || '-'}   차량(Q) ${c.Q || '-'}   연락처(R) ${c.R || '-'}   차종(S) ${c.S || '-'}`,
+    `지불(V) ${won(c.V) || '-'}   보험료(U) ${x.ins === 'x' ? 'x' : (won(x.ins) || '-')}   송금액(T) ${won(x.remit) || '-'}   운송료(Y) ${won(c.Y) || '-'}`,
+    `결제처(AC) ${c.AC || ''}   비고(AE) ${c.AE || '-'}${c.AG ? '   대표자명(AG) ' + c.AG : ''}`,
+    `거래처 칸 메모: ${(L.notes.D || '').replace(/\n/g, ' / ')}`
+  ].join('\n');
+}
+
+/* ---------- 날짜 폴더 ---------- */
+$('btnDeleted').onclick = () => { showDeleted = !showDeleted; renderList(); };
+$('btnFolder').onclick = () => {
+  const [y, m] = day.split('-');
+  const list = dayEntries(day), live = list.filter(x => !x.cancel);
+  $('folderTitle').textContent = `📁 다모아 접수 › ${y} › ${+m}월 › ${mmdd(day)}`;
+  let html = '';
+  if (live.length) html += `<button data-b="1"><span class="ic">📚</span><b>${bundleName(day, live.length)}</b></button>`;
+  html += live.filter(e => !e.excelOnly).map(e => `<button data-id="${e.id}"><span class="ic">📄</span>${esc(fileName(e))}</button>`).join('');
+  $('files').innerHTML = html || '<div class="empty">이 날짜엔 파일이 없어요.</div>';
+  $('folderModal').classList.add('on');
+};
+$('files').addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  await loadFonts();
+  if (b.dataset.b) openPdf(makeBundle(day, dayEntries(day)), bundleName(day, dayEntries(day).filter(x => !x.cancel).length));
+  else { const e = entries.find(x => x.id === b.dataset.id); if (e) openPdf(makeOne(e), fileName(e)); }
+});
+$('folderClose').onclick = () => $('folderModal').classList.remove('on');
+$('folderModal').addEventListener('click', ev => { if (ev.target === $('folderModal')) $('folderModal').classList.remove('on'); });
+
+/* ---------- 설정 (하서용) ---------- */
+$('btnGear').onclick = $('btnGear2').onclick = openSettings;
+async function openSettings(){
+  $('setModal').classList.add('on');
+  $('setInfo').innerHTML = '불러오는 중…';
+  try {
+    const [m, d] = await Promise.all([api('me'), api('devices')]);
+    me = m;
+    const link = m.ledgerId ? `<a href="https://drive.google.com/file/d/${encodeURIComponent(m.ledgerId)}/view" target="_blank" rel="noopener">드라이브에서 열기</a>` : '아직 없음';
+    $('setInfo').innerHTML = `<div>이 기기: <b>${esc(m.device.name)}</b> (${esc(m.device.email || '')})</div>
+      <div>접수대장.xlsx: ${link}${m.ledgerAt ? ' · 마지막으로 만든 때 ' + esc(m.ledgerAt.replace('T', ' ').slice(0, 16)) : ''}${m.dirty ? ' · 다시 만들 차례' : ''}</div>
+      <div>설정데이터(틀·기사 기록): ${m.hasSettings ? '올림 ✓' : '<b style="color:var(--red)">아직 안 올림</b>'} · 기사 기록 ${((REF && REF.drivers) || []).length}명</div>`;
+    $('devList').innerHTML = d.devices.map(x => `<div class="dev"><span>${esc(x.name)}<small>${esc(String(x.last).replace('T', ' ').slice(0, 16))} · ${esc(x.status)}</small></span>${x.status === '사용' ? `<button data-dev="${esc(x.id)}">끊기</button>` : ''}</div>`).join('') || '없음';
+  } catch (e) { $('setInfo').textContent = e.message; }
+}
+$('devList').addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-dev]'); if (!b) return;
+  if (!confirm('이 기기를 끊을까요? 그 기기에선 다시 회사 계정으로 로그인해야 해요.')) return;
+  try { const j = await api('revoke', { deviceId: b.dataset.dev }); if (j.self) { localStorage.removeItem(TOKEN_KEY); location.reload(); } else openSettings(); } catch (e) { alert(e.message); }
+});
+$('setFile').onchange = async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  $('setMsg').textContent = '올리는 중…';
+  try {
+    const txt = await f.text();
+    const s = JSON.parse(txt);
+    if (!s.template || !s.ref) throw new Error('설정데이터 파일이 아니에요');
+    const j = await api('uploadSettings', { json: txt });
+    REF = s.ref; try { localStorage.setItem(REF_KEY, JSON.stringify(s.ref)); } catch (e) {}
+    $('setMsg').textContent = `✓ 올렸어요 (기사 기록 ${j.drivers}명). 접수대장.xlsx를 만드는 중…`;
+    await flush();
+    $('setMsg').textContent = `✓ 올렸어요 (기사 기록 ${j.drivers}명) · 접수대장.xlsx 만들었어요`;
+    openSettings();
+  } catch (e) { $('setMsg').textContent = e.message; }
+  ev.target.value = '';
+};
+$('setRebuild').onclick = async () => { $('setMsg').textContent = '만드는 중…'; await flush(); $('setMsg').textContent = '✓ 접수대장.xlsx를 다시 만들었어요'; openSettings(); };
+$('setLogout').onclick = () => { if (confirm('이 기기에서 로그아웃할까요?')) { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(REF_KEY); location.reload(); } };
+$('setClose').onclick = () => $('setModal').classList.remove('on');
+$('setModal').addEventListener('click', ev => { if (ev.target === $('setModal')) $('setModal').classList.remove('on'); });
+
+/* ---------- 연결 ---------- */
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { cur = null; editing = false; show('idle'); });
+document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { cur = null; show('idle'); });
+$('dPrev').onclick = () => shiftDay(-1); $('dNext').onclick = () => shiftDay(1);
+$('dToday').onclick = () => { day = ymd(new Date()); closePanel(); };
+function renderAll(){ renderList(); if (mode === 'idle') renderIdle(); }
+$('ver').textContent = CFG.VERSION;
+show('idle');
+boot();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
