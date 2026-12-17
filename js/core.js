@@ -22,6 +22,7 @@ function calc(e){
   const ok = v => v != null && !Number.isNaN(v);
   const diff = ok(charge) && ok(pay) ? charge - pay : null;
   let ins = null, remit = null;
+  if (e.prepay) return { diff, ins: null, remit: null };   // 선불·착불: 기사님이 거래처에서 직접 받음 → 송금 없음, 차액 = 출금금액
   if (ok(pay)) {
     if (e.carrier === '인성퀵') { ins = null; remit = null; }
     else if (e.noIns) { ins = 'x'; remit = Math.round(pay * 1.1); }
@@ -166,6 +167,7 @@ function draftFromRaw(raw){
     loadPhone: lp ? lp.phone : '', loadBlocks: p.loads.map(x => x.block), unloadBlocks: p.unloads.map(x => x.block),
     ton: p.ton, pallets: p.pallets, boxes: p.boxes, cargo: p.cargo, bigo: p.flags.join(','), notes: p.notes.join(' / '), shop: '',
     carrier: '', plate: '', phone: '', driver: '', car: p.ton ? p.ton.replace(/\s/g, '') : '', noIns: false, memo: '',
+    prepay: /착불/.test(raw) ? '착불' : /선불/.test(raw) ? '선불' : '',
     charge: p.charge, pay: p.pay
   };
 }
@@ -230,7 +232,8 @@ function blockMemo(blocks, word){
 /** 접수 한 건 → {kind, cells, notes} (서버가 A·B·C·AB·수식을 채움) */
 function ledgerRow(e){
   const carrier = e.carrier || '';
-  const kind = !hasDriver(e) ? 'pending' : carrier === '인성퀵' ? 'insung' : carrier === '직접' ? (e.noIns ? 'jeju' : 'direct') : 'carrier';
+  const pre = !!(e.prepay && carrier && carrier !== '직접');
+  const kind = !hasDriver(e) ? 'pending' : pre ? 'prepaid' : carrier === '인성퀵' ? 'insung' : carrier === '직접' ? (e.noIns ? 'jeju' : 'direct') : 'carrier';
   const cells = {}, notes = {};
   const put = (c, v) => { if (v !== '' && v != null && !(typeof v === 'number' && Number.isNaN(v))) cells[c] = v; };
   put('D', e.customer || '');
@@ -241,17 +244,27 @@ function ledgerRow(e){
   else if (carrier) { put('M', carrier); put('Q', numOr(k4(e.plate) || String(e.plate || '').trim())); }
   else if (e.plate) put('Q', numOr(String(e.plate).trim()));
   put('R', e.phone || ''); put('S', e.car || '');
-  if (e.pay != null) put('V', e.pay);
-  if (e.charge != null) put('Y', e.charge);
-  put('AC', companyOf(e.customer));
+  if (pre) {
+    // 선불·착불 줄(운송대장 규칙): 지불 비움, 운송료 = 출금금액(청구 − 기사처리금), 결제처 = 운송사, 지불·운송료 칸 메모에 세 금액
+    if (e.charge != null && e.pay != null) put('Y', e.charge - e.pay);
+    put('AC', carrier);
+  } else {
+    if (e.pay != null) put('V', e.pay);
+    if (e.charge != null) put('Y', e.charge);
+    put('AC', companyOf(e.customer));
+  }
   put('AE', e.bigo || '');
-  const tonLine = '*' + [e.ton, e.cargo].filter(Boolean).join('/');
+  const tonLine = '*' + [e.ton, e.cargo, pre && !String(e.cargo || '').includes(e.prepay) ? e.prepay : ''].filter(Boolean).join('/');
   const t = timeMemo(e);
   const dn = [tonLine !== '*' ? tonLine : '', t].filter(Boolean).join('\n');
   if (dn) notes.D = dn;
   const en = blockMemo(e.loadBlocks, '상차지'); if (en) notes.E = en;
   const gn = blockMemo(e.unloadBlocks, '하차지'); if (gn) notes.G = gn;
   if (carrier === '직접' && e.memo) notes.AG = e.memo;
+  if (pre && e.charge != null && e.pay != null) {
+    const bill = ` 청구금액 ${won(e.charge)}\n기사처리금 ${won(e.pay)}\n출금금액 ${won(e.charge - e.pay)}`;
+    notes.V = bill; notes.Y = bill;
+  }
   return { kind, cells, notes };
 }
 /** 엑셀에서 고친 칸 → 화면 칸으로 옮길 수 있는 건 옮기고, 나머지는 칸 그대로 둠 */

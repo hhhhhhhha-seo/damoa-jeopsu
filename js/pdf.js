@@ -58,7 +58,7 @@ function drawOrderPage(doc, e, opt){
   }
   const c = calc(e);
   doc.setTextColor(...PEN); doc.setFont('GB'); doc.setFontSize(15);
-  const left = [e.carrier || '', [e.plate, e.phone].filter(Boolean).join('  /  '), [e.carrier === '직접' ? e.driver : '', e.noIns ? '산재·실적 X' : ''].filter(Boolean).join('    ')];
+  const left = [e.carrier || '', [e.plate, e.phone].filter(Boolean).join('  /  '), [e.carrier === '직접' ? e.driver : '', e.noIns ? '산재·실적 X' : '', e.prepay && e.carrier !== '직접' ? e.prepay : ''].filter(Boolean).join('    ')];
   left.forEach((t, k) => { if (t) doc.text(t, PL + 4, rowsY[k]); });
   if (e.memo && e.carrier === '직접') { doc.setFontSize(11); doc.text(doc.splitTextToSize(e.memo, 280).slice(0, 2), PL + 4, zoneTop + 116); }
   doc.setDrawColor(...LIGHT); doc.setLineWidth(0.6);

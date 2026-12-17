@@ -1,5 +1,5 @@
 /* 다모아 접수 — 앱 설치용 (화면 파일만 저장해 둠. 접수 내용은 저장하지 않음) */
-const V = 'damoa-v3.5.1';
+const V = 'damoa-v3.6';
 const SHELL = ['./', 'index.html', 'js/config.js', 'js/core.js', 'js/pdf.js', 'js/app.js', 'vendor/jspdf.umd.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const HEAVY = ['fonts/mj.ttf', 'fonts/gb.ttf'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

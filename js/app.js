@@ -495,6 +495,7 @@ function renderP3(){
   F3.forEach(k => $(k).value = e[k] || '');
   if (e.phone) { e.phone = fmtPhone(e.phone); $('phone').value = e.phone; }
   $('noIns').checked = !!e.noIns;
+  renderPrepay();
   $('charge').value = e.charge != null && !Number.isNaN(e.charge) ? String(e.charge / 1000) : '';
   $('pay').value = e.pay != null && !Number.isNaN(e.pay) ? String(e.pay / 1000) : '';
   $('sug').innerHTML = '';
@@ -514,6 +515,7 @@ function renderP3(){
 function refresh3(){
   const e = cur;
   $('directRow').style.display = e.carrier === '직접' ? '' : 'none';
+  $('prepayRow').style.display = e.carrier && e.carrier !== '직접' ? '' : 'none';
   e.charge = parseAmount($('charge').value); e.pay = parseAmount($('pay').value);
   $('chargeH').textContent = Number.isNaN(e.charge) ? '숫자만 넣어 주세요' : (e.charge != null ? won(e.charge) + '원' : '천 원 단위로 쳐도 돼요 (150 → 150,000)');
   $('payH').textContent = Number.isNaN(e.pay) ? '숫자만 넣어 주세요' : (e.pay != null ? won(e.pay) + '원' : '');
@@ -521,7 +523,8 @@ function refresh3(){
   $('vDiff').textContent = c.diff != null && !Number.isNaN(c.diff) ? won(c.diff) : '–';
   $('vIns').textContent = c.ins === 'x' ? 'x' : (c.ins != null ? won(c.ins) : '–');
   $('vRemit').textContent = c.remit != null && !Number.isNaN(c.remit) ? won(c.remit) : '–';
-  $('ruleH').textContent = e.carrier === '인성퀵' ? '인성퀵 건은 송금액·보험료를 비워 둬요 (운송대장 규칙)'
+  $('ruleH').textContent = e.prepay && e.carrier && e.carrier !== '직접' ? `${e.prepay}: 청구 = 거래처가 낸 전체, 지불 = 기사처리금 → 차액이 출금금액(운송대장 운송료)이에요`
+    : e.carrier === '인성퀵' ? '인성퀵 건은 송금액·보험료를 비워 둬요 (운송대장 규칙)'
     : e.noIns && e.carrier === '직접' ? '산재·실적 X: 보험료 없이 지불 + 부가세를 송금해요' : '';
 }
 $('carriers').addEventListener('click', ev => {
@@ -529,7 +532,13 @@ $('carriers').addEventListener('click', ev => {
   cur.carrier = cur.carrier === b.dataset.c ? '' : b.dataset.c;
   if (cur.carrier !== '직접') cur.noIns = false;
   $('carriers').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.c === cur.carrier));
-  $('noIns').checked = !!cur.noIns; refresh3(); plateKeypad();
+  $('noIns').checked = !!cur.noIns; renderPrepay(); refresh3(); plateKeypad();
+});
+function renderPrepay(){ $('prepayRow').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.p === cur.prepay)); }
+$('prepayRow').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  cur.prepay = cur.prepay === b.dataset.p ? '' : b.dataset.p;
+  renderPrepay(); refresh3();
 });
 $('phone').addEventListener('input', () => {
   const el = $('phone');
@@ -600,7 +609,7 @@ async function setCancel(v){
 $('btnPrint').onclick = async () => { await loadFonts(); openPdf(makeOne(cur), fileName(cur)); };
 
 /* ---------- 저장 ---------- */
-const DATA_KEYS = ['raw', 'kakaoCustomer', 'contact', 'customer', 'loadDate', 'loadTime', 'unloadDate', 'unloadTime', 'loadAddrs', 'unloadAddrs', 'loadArea', 'unloadArea', 'loadPhone', 'loadBlocks', 'unloadBlocks', 'ton', 'pallets', 'boxes', 'cargo', 'bigo', 'notes', 'shop', 'carrier', 'plate', 'phone', 'driver', 'car', 'noIns', 'memo', 'charge', 'pay'];
+const DATA_KEYS = ['raw', 'kakaoCustomer', 'contact', 'customer', 'loadDate', 'loadTime', 'unloadDate', 'unloadTime', 'loadAddrs', 'unloadAddrs', 'loadArea', 'unloadArea', 'loadPhone', 'loadBlocks', 'unloadBlocks', 'ton', 'pallets', 'boxes', 'cargo', 'bigo', 'notes', 'shop', 'carrier', 'plate', 'phone', 'driver', 'car', 'noIns', 'memo', 'charge', 'pay', 'prepay'];
 async function save(){
   if (busy) return;
   const e = cur;
@@ -609,6 +618,7 @@ async function save(){
   if (!String(e.customer || '').trim()) { errEl.textContent = '거래처가 비어 있어요'; return; }
   if (Number.isNaN(e.charge) || Number.isNaN(e.pay)) { $('err3').textContent = '금액에는 숫자만 넣어 주세요'; return; }
   if (e.carrier !== '직접') e.noIns = false;
+  if (!e.carrier || e.carrier === '직접') e.prepay = '';
   if (e.phone) e.phone = fmtPhone(e.phone);
   const data = {}; DATA_KEYS.forEach(k => { if (e[k] !== undefined) data[k] = e[k]; });
   const date = e.id ? e.date : dateFromLoad(e.loadDate, day);
@@ -676,6 +686,7 @@ async function openSettings(){
       <div>접수대장.xlsx: ${link}${m.ledgerAt ? ' · 마지막으로 만든 때 ' + esc(m.ledgerAt.replace('T', ' ').slice(0, 16)) : ''}${m.dirty ? ' · 다시 만들 차례' : ''}</div>
       <div>설정데이터(틀·기사 기록): ${m.hasSettings ? '올림 ✓' : '<b style="color:var(--red)">아직 안 올림</b>'} · 기사 기록 ${((REF && REF.drivers) || []).length}명</div>
       <div>송금 찾기용 운송대장(읽기만): ${!m.pay ? '서버 새 버전 필요' : m.pay.name ? `<b>${esc(m.pay.name)}</b> · ${esc(ymdShort(m.pay.last))} 운송 건까지 · 읽은 때 ${esc(String(m.pay.builtAt || '').replace('T', ' ').slice(5, 16))}` : '아직 못 찾음 (회사 드라이브에 운송대장 xlsx가 있어야 해요)'}${m.pay && m.pay.err ? ` · <span style="color:var(--red)">${esc(m.pay.err)}</span>` : ''}</div>`;
+    $('autoInfo').innerHTML = autoInfoHtml(m.auto);
     $('devList').innerHTML = d.devices.map(x => `<div class="dev"><span>${esc(x.name)}<small>${esc(lastSeen(x.last))} · ${esc(x.status)}</small></span>${x.status === '사용' ? `<button data-dev="${esc(x.id)}">끊기</button>` : ''}</div>`).join('') || '없음';
   } catch (e) { $('setInfo').textContent = e.message; }
 }
@@ -709,6 +720,24 @@ $('setPay').onclick = async () => {
   $('setMsg').textContent = '운송대장 읽는 중… (1분쯤 걸릴 수 있어요)';
   try { const j = await api('payRebuild', {}, { noRev: true }); $('setMsg').textContent = j.meta && j.meta.name ? `✓ ${j.meta.name} 읽었어요 (${j.meta.rows}줄)` : '회사 드라이브에서 운송대장을 못 찾았어요'; openSettings(); }
   catch (e) { $('setMsg').textContent = /모르는 요청/.test(e.message) ? '서버를 새 버전으로 바꿔야 해요' : e.message; }
+};
+/* 운송대장 자동 추가 상태 (새벽 5시 · 하서 검토 전 「_자동」 파일) */
+function autoInfoHtml(a){
+  if (a === undefined) return '<div>운송대장 자동 추가: 서버 새 버전 필요</div>';
+  if (!a) return '<div>운송대장 자동 추가: 아직 안 돌았어요 (매일 새벽 5시)</div>';
+  const t = String(a.at || '').replace('T', ' ').slice(5, 16);
+  const days = (a.days || []).map(d => `${ymdShort(d.date)} ${d.n}건${d.pending ? ` <b style="color:var(--red)">· 기사 미정 ${d.pending}건 빠짐</b>` : ''}`).join(' / ');
+  const pend = (a.days || []).flatMap(d => d.pendingList || []);
+  if (a.error) return `<div>운송대장 자동 추가 (${esc(t)} ${esc(a.how || '')}): <span style="color:var(--red)">${esc(a.error)}</span></div>`;
+  if (!a.rows) return `<div>운송대장 자동 추가 (${esc(t)} ${esc(a.how || '')}): ${esc(a.note || '붙일 건 없음')}${days ? ' · ' + days : ''}</div>`;
+  const s = (a.sheets || [])[0] || {};
+  return `<div>운송대장 자동 추가 (${esc(t)} ${esc(a.how || '')}): <b>${esc(a.name)}</b> — 기준 ${esc(a.base || '')} · ${s.gapRow}행 비우고 ${s.firstRow}~${s.lastRow}행 (NO ${s.firstNo}~${s.lastNo}) · ${days}</div>`
+    + (pend.length ? `<div style="color:var(--red)">빠진 건: ${pend.map(esc).join(', ')} — 기사를 넣고 아래 「지금 붙이기」를 누르면 다시 만들어요</div>` : '');
+}
+$('setAuto').onclick = async () => {
+  $('setMsg').textContent = '운송대장에 붙이는 중… (1분쯤 걸릴 수 있어요)';
+  try { const j = await api('autoLedgerNow', {}, { noRev: true }); $('setMsg').textContent = j.auto && j.auto.rows ? `✓ ${j.auto.name} 만들었어요 (${j.auto.rows}건)` : (j.auto && (j.auto.error || j.auto.note)) || '붙일 건이 없어요'; openSettings(); }
+  catch (e) { $('setMsg').textContent = /모르는 요청/.test(e.message) ? '서버를 새 버전(v5)으로 바꿔야 해요' : e.message; }
 };
 $('setRebuild').onclick = async () => { $('setMsg').textContent = '만드는 중…'; await flush(); $('setMsg').textContent = '✓ 접수대장.xlsx를 다시 만들었어요'; openSettings(); };
 $('setLogout').onclick = () => { if (confirm('이 기기에서 로그아웃할까요?')) { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(REF_KEY); location.reload(); } };
