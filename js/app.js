@@ -408,8 +408,10 @@ function stepsHtml(n){
   const names = ['붙여넣기', '주문 확인', '기사 · 금액'];
   return names.map((t, i) => `<span class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><i>${i + 1 < n ? '✓' : i + 1}</i>${t}</span>`).join('<em>—</em>');
 }
+/** 대장 D칸 「거래처/담당자」를 둘로 나눔 (첫 「/」 기준) */
+function splitCustomer(c){ const s = String(c || ''); const k = s.indexOf('/'); return k < 0 ? { co: s.trim(), person: '' } : { co: s.slice(0, k).trim(), person: s.slice(k + 1).trim() }; }
 const EDIT_FIELDS = [
-  ['customer', '거래처 (운송대장에 적는 이름)', 'full'], ['loadDate', '상차 날짜'], ['loadTime', '상차 시간'],
+  ['custCo', '거래처 (운송대장에 적는 이름)'], ['custPerson', '담당자 (없으면 비워 두기)'], ['loadDate', '상차 날짜'], ['loadTime', '상차 시간'],
   ['unloadDate', '하차 날짜'], ['unloadTime', '하차 시간'], ['loadArea', '상차 지역 (대장용 짧게)'], ['unloadArea', '하차 지역 (대장용 짧게)'],
   ['ton', '요청 톤수'], ['pallets', '파렛'], ['boxes', '박스'], ['bigo', '비고 (2곳상차·왕복 등)'], ['shop', '상호명 (대장 H칸)'], ['notes', '기타 요청', 'full']
 ];
@@ -450,7 +452,8 @@ function renderP2(){
   const cargo = [e.ton, e.pallets ? e.pallets + '파렛' : '', e.boxes ? e.boxes + '박스' : ''].filter(Boolean).join(' · ') || e.cargo || '–';
   const bigo = (e.bigo ? e.bigo.split(',').map(x => `<span class="chip">${esc(x.trim())}</span>`).join('') : '') + (e.notes ? esc(e.notes) : '');
   $('kv').innerHTML = editedNotice(e) + `
-    <dt>거래처</dt><dd>${esc(String(e.customer || '').replace(/\//g, ' / '))}${kakaoDiff ? `<span class="sm">카톡엔 「${esc(e.kakaoCustomer)}」</span>` : ''}</dd>
+    <dt>거래처</dt><dd>${esc(splitCustomer(e.customer).co)}${kakaoDiff ? `<span class="sm">카톡엔 「${esc(e.kakaoCustomer)}」</span>` : ''}</dd>
+    <dt>담당자</dt><dd>${esc(splitCustomer(e.customer).person || '–')}</dd>
     <dt>상차</dt><dd>${parts(e.loadAddrs, e.loadDate, e.loadTime)}</dd>
     <dt>하차</dt><dd>${parts(e.unloadAddrs, e.unloadDate, e.unloadTime)}</dd>
     <dt>차 · 짐</dt><dd>${esc(cargo)}</dd>
@@ -458,9 +461,20 @@ function renderP2(){
   $('kv').style.display = editing ? 'none' : '';
   $('editBox').style.display = editing ? '' : 'none';
   if (editing) {
-    $('editBox').innerHTML = EDIT_FIELDS.map(([k, label, cls]) => `<div class="f ${cls || ''}"><label>${label}</label><input data-k="${k}" value="${esc(e[k] || '')}"></div>`).join('')
+    const cs = splitCustomer(e.customer);
+    const val = k => k === 'custCo' ? cs.co : k === 'custPerson' ? cs.person : e[k];
+    $('editBox').innerHTML = EDIT_FIELDS.map(([k, label, cls]) => `<div class="f ${cls || ''}"><label>${label}</label><input data-k="${k}" value="${esc(val(k) || '')}"></div>`).join('')
       + `<details class="ledger full"><summary>운송대장에 들어갈 모양 보기 (하서용)</summary><pre id="ledgerPre"></pre></details>`;
-    $('editBox').querySelectorAll('input').forEach(inp => inp.oninput = () => { cur[inp.dataset.k] = inp.value; $('ledgerPre').textContent = ledgerPreview(cur); });
+    $('editBox').querySelectorAll('input').forEach(inp => inp.oninput = () => {
+      const k = inp.dataset.k;
+      if (k === 'custCo' || k === 'custPerson') {
+        const q = sel => ($('editBox').querySelector(`input[data-k="${sel}"]`) || {}).value || '';
+        const co = q('custCo').trim(), person = q('custPerson').trim();
+        cur.customer = co + (person ? '/' + person : '');
+        cur.contact = person;
+      } else cur[k] = inp.value;
+      $('ledgerPre').textContent = ledgerPreview(cur);
+    });
     $('ledgerPre').textContent = ledgerPreview(e);
   }
   $('btnEdit').textContent = editing ? '고치기 끝 (확인 화면으로)' : '틀린 곳 고치기';
