@@ -411,7 +411,7 @@ function stepsHtml(n){
 /** 대장 D칸 「거래처/담당자」를 둘로 나눔 (첫 「/」 기준) */
 function splitCustomer(c){ const s = String(c || ''); const k = s.indexOf('/'); return k < 0 ? { co: s.trim(), person: '' } : { co: s.slice(0, k).trim(), person: s.slice(k + 1).trim() }; }
 const EDIT_FIELDS = [
-  ['custCo', '거래처 (운송대장에 적는 이름)'], ['custPerson', '담당자 (없으면 비워 두기)'], ['loadDate', '상차 날짜'], ['loadTime', '상차 시간'],
+  ['custCo', '거래처 (운송대장에 적는 이름)'], ['custPerson', '거래처 담당자 (없으면 비워 두기)'], ['loadDate', '상차 날짜'], ['loadTime', '상차 시간'],
   ['unloadDate', '하차 날짜'], ['unloadTime', '하차 시간'], ['loadArea', '상차 지역 (대장용 짧게)'], ['unloadArea', '하차 지역 (대장용 짧게)'],
   ['ton', '요청 톤수'], ['pallets', '파렛'], ['boxes', '박스'], ['bigo', '비고 (2곳상차·왕복 등)'], ['shop', '상호명 (대장 H칸)'], ['notes', '기타 요청', 'full']
 ];
@@ -442,8 +442,12 @@ function renderP2(){
   $('btnEdit').style.display = ''; $('btnRaw').style.display = '';
   $('h2title').textContent = editing ? '틀린 곳을 고쳐 주세요' : (e.id ? `${String(e.seq).padStart(2, '0')}번 주문 내용` : '이 내용이 맞나요?');
   const kakaoDiff = e.kakaoCustomer && companyOf(e.customer).replace(/\s/g, '') !== e.kakaoCustomer.replace(/\s/g, '');
-  const parts = (addrs, date, time) => {
+  const parts = (addrs, date, time, blocks) => {
     const head = `<b>${esc([date, time].filter(Boolean).join(' '))}</b>`;
+    if (blocks && blocks.some(b => b && b.length > 1)) {
+      const bs = blocks.filter(b => b && b.length);
+      return head + bs.map((b, i) => `<span class="addr">${bs.length > 1 ? ('①②③④⑤'[i] || (i + 1) + '.') + ' ' : ''}${b.map(esc).join('<br>')}</span>`).join('');
+    }
     const a = (addrs || []).filter(Boolean);
     if (!a.length) return head;
     if (a.length === 1) return `${head}<span class="addr">${esc(a[0])}</span>`;
@@ -453,9 +457,9 @@ function renderP2(){
   const bigo = (e.bigo ? e.bigo.split(',').map(x => `<span class="chip">${esc(x.trim())}</span>`).join('') : '') + (e.notes ? esc(e.notes) : '');
   $('kv').innerHTML = editedNotice(e) + `
     <dt>거래처</dt><dd>${esc(splitCustomer(e.customer).co)}${kakaoDiff ? `<span class="sm">카톡엔 「${esc(e.kakaoCustomer)}」</span>` : ''}</dd>
-    <dt>담당자</dt><dd>${esc(splitCustomer(e.customer).person || '–')}</dd>
-    <dt>상차</dt><dd>${parts(e.loadAddrs, e.loadDate, e.loadTime)}</dd>
-    <dt>하차</dt><dd>${parts(e.unloadAddrs, e.unloadDate, e.unloadTime)}</dd>
+    <dt>거래처 담당자</dt><dd>${esc(splitCustomer(e.customer).person || '–')}</dd>
+    <dt>상차</dt><dd>${parts(e.loadAddrs, e.loadDate, e.loadTime, e.loadBlocks)}</dd>
+    <dt>하차</dt><dd>${parts(e.unloadAddrs, e.unloadDate, e.unloadTime, e.unloadBlocks)}</dd>
     <dt>차 · 짐</dt><dd>${esc(cargo)}</dd>
     ${bigo ? `<dt>비고</dt><dd>${bigo}</dd>` : ''}`;
   $('kv').style.display = editing ? 'none' : '';
@@ -463,7 +467,11 @@ function renderP2(){
   if (editing) {
     const cs = splitCustomer(e.customer);
     const val = k => k === 'custCo' ? cs.co : k === 'custPerson' ? cs.person : e[k];
-    $('editBox').innerHTML = EDIT_FIELDS.map(([k, label, cls]) => `<div class="f ${cls || ''}"><label>${label}</label><input data-k="${k}" value="${esc(val(k) || '')}"></div>`).join('')
+    const blkList = kind => { const b = (e[kind + 'Blocks'] || []).filter(x => x && x.length); if (b.length) return b; const a = (e[kind + 'Addrs'] || []).filter(Boolean); return a.length ? a.map(x => [x]) : [[]]; };
+    const blkHtml = kind => { const L = blkList(kind), nm = kind === 'load' ? '상차지' : '하차지';
+      return L.map((b, i) => `<div class="f full"><label>${nm}${L.length > 1 ? ' ' + ('①②③④⑤'[i] || i + 1) : ''} — 주소 · 상호 · 담당자 · 번호 (한 줄에 하나씩, 첫 줄은 주소)</label><textarea class="blk" data-blk="${kind}" data-i="${i}">${esc(b.join('\n'))}</textarea></div>`).join(''); };
+    $('editBox').innerHTML = EDIT_FIELDS.map(([k, label, cls]) => `<div class="f ${cls || ''}"><label>${label}</label><input data-k="${k}" value="${esc(val(k) || '')}"></div>`
+      + (k === 'unloadArea' ? blkHtml('load') + blkHtml('unload') : '')).join('')
       + `<details class="ledger full"><summary>운송대장에 들어갈 모양 보기 (하서용)</summary><pre id="ledgerPre"></pre></details>`;
     $('editBox').querySelectorAll('input').forEach(inp => inp.oninput = () => {
       const k = inp.dataset.k;
@@ -473,6 +481,14 @@ function renderP2(){
         cur.customer = co + (person ? '/' + person : '');
         cur.contact = person;
       } else cur[k] = inp.value;
+      $('ledgerPre').textContent = ledgerPreview(cur);
+    });
+    $('editBox').querySelectorAll('textarea.blk').forEach(ta => ta.oninput = () => {
+      const kind = ta.dataset.blk;
+      const blocks = [...$('editBox').querySelectorAll(`textarea.blk[data-blk="${kind}"]`)].map(t => t.value.replace(/\r/g, '').split('\n').map(x => x.trim()).filter(Boolean));
+      cur[kind + 'Blocks'] = blocks.filter(b => b.length);
+      cur[kind + 'Addrs'] = cur[kind + 'Blocks'].map(b => b[0]);
+      if (kind === 'load') { const ph = (cur.loadBlocks[0] || []).join(' ').match(PHONE); cur.loadPhone = ph ? ph[0] : ''; }
       $('ledgerPre').textContent = ledgerPreview(cur);
     });
     $('ledgerPre').textContent = ledgerPreview(e);
